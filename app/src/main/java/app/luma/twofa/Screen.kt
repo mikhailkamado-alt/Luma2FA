@@ -14,6 +14,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -147,11 +151,15 @@ internal fun AccountsScreen(model: AccountsModel, finish: () -> Unit) {
             Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 11.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    LineIcon(R.drawable.icon_symbol, Modifier.size(32.dp))
-                    Spacer(Modifier.width(10.dp))
-                    Text("Luma2FA", Modifier.weight(1f).semantics { heading() }, color = Bright,
-                        fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold)
-                    IconAction("Меню", glyph = Glyph.MORE, enabled = !model.busy, click = model::showBackup)
+                    Image(painterResource(R.drawable.cover_compact), contentDescription = null, modifier = Modifier.size(46.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(buildAnnotatedString {
+                        append("Luma")
+                        withStyle(SpanStyle(color = Quiet)) { append("2FA") }
+                    }, Modifier.weight(1f).semantics { heading() }, color = Bright,
+                        fontSize = 27.sp, lineHeight = 34.sp, letterSpacing = (-1.08).sp,
+                        fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    IconAction("Меню", glyph = Glyph.SETTINGS, enabled = !model.busy, click = model::showBackup)
                 }
                 Tabs(isTemp) { model.temporaryTab = it }
                 Spacer(Modifier.height(14.dp))
@@ -185,9 +193,20 @@ internal fun AccountsScreen(model: AccountsModel, finish: () -> Unit) {
                         }
                     }
                 } else {
-                    Box(Modifier.fillMaxWidth().weight(1f).padding(bottom = 112.dp), contentAlignment = Alignment.Center) {
+                    BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).padding(bottom = 112.dp), contentAlignment = Alignment.Center) {
+                        val availableHeight = maxHeight
+                        val availableWidth = maxWidth
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            LineIcon(R.drawable.ic_shield, Modifier.size(38.dp), Muted)
+                            if (list.isEmpty() && query.isEmpty() && (isTemp || model.loaded) &&
+                                availableHeight >= 210.dp && availableWidth >= 200.dp) {
+                                Box(Modifier.fillMaxWidth().glass(Glass.CARD, 30.dp).clip(RoundedCornerShape(30.dp))
+                                    .lumaAppear(), contentAlignment = Alignment.Center) {
+                                    Image(painterResource(R.drawable.cover_shield), contentDescription = null,
+                                        modifier = Modifier.fillMaxWidth().height((availableHeight - 65.dp).coerceIn(100.dp, 160.dp)))
+                                }
+                            } else {
+                                LineIcon(R.drawable.ic_shield, Modifier.size(38.dp), Muted)
+                            }
                             Spacer(Modifier.height(13.dp))
                             val message = when {
                                 !isTemp && model.failed -> "Хранилище недоступно"
@@ -295,7 +314,7 @@ internal fun AccountsScreen(model: AccountsModel, finish: () -> Unit) {
                 if (model.busy) OperationStatus("Сохраняем аккаунты…")
                 InlineMessage(model.message)
                 GlassButton(if (count == 0) "Готово" else "Добавить аккаунты",
-                    model::confirmImport, Modifier.fillMaxWidth(), Glass.SILVER, controls)
+                    model::confirmImport, Modifier.fillMaxWidth(), Glass.PRIMARY, controls)
                 if (count > 0) CancelButton(controls, model::dismiss)
             }
             Panel.NONE, Panel.CAMERA -> Unit
@@ -305,7 +324,7 @@ internal fun AccountsScreen(model: AccountsModel, finish: () -> Unit) {
 
 @Composable
 private fun Tabs(temporary: Boolean, change: (Boolean) -> Unit) {
-    val x by animateFloatAsState(if (temporary) 1f else 0f, tween(200, easing = LumaCurve), label = "tab")
+    val x by animateFloatAsState(if (temporary) 1f else 0f, tween(220, easing = LumaCurve), label = "tab")
     Box(Modifier.fillMaxWidth().glass(Glass.TRACK, 26.dp)) {
         Box(Modifier.matchParentSize().padding(1.dp)) {
             Box(Modifier.fillMaxHeight().fillMaxWidth(.5f)
@@ -332,7 +351,7 @@ private fun Card(account: Account, clock: OtpClock, temporary: Boolean, copy: ()
     val widthPx = LocalWindowInfo.current.containerSize.width
     val width = with(density) { widthPx.toDp() }
     val big = density.fontScale > 1.25f || width < 345.dp
-    Column(Modifier.fillMaxWidth().glass(Glass.CARD, 19.dp).padding(start = 16.dp, end = 8.dp, bottom = 10.dp)) {
+    Column(Modifier.fillMaxWidth().glass(Glass.CARD, 22.dp).padding(start = 16.dp, end = 8.dp, bottom = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             LineIcon(if (account.pinned) R.drawable.ic_pin else R.drawable.ic_shield,
                 Modifier.size(20.dp).then(if (account.pinned) Modifier.semantics { contentDescription = "Закреплено" } else Modifier),
@@ -364,7 +383,7 @@ private fun Card(account: Account, clock: OtpClock, temporary: Boolean, copy: ()
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Code(account, clock.seconds, Modifier.weight(1f), 30)
                 IconAction("Копировать код", icon = R.drawable.ic_copy, click = copy)
-                Box(Modifier.height(27.dp).width(1.dp).background(Color(0x30ffffff)))
+                Box(Modifier.height(27.dp).width(1.dp).background(Cut))
                 Countdown(account.period, clock, Modifier.padding(start = 11.dp, end = 6.dp))
             }
         }
@@ -457,7 +476,7 @@ internal fun LineIcon(id: Int, modifier: Modifier, color: Color = Bright) {
 
 @Composable
 internal fun IconAction(label: String, icon: Int? = null, glyph: Glyph? = null, enabled: Boolean = true, click: () -> Unit) {
-    Box(Modifier.size(48.dp).semantics { contentDescription = label }.lumaAction(click, radius = 23.dp, enabled = enabled),
+    Box(Modifier.size(48.dp).semantics { contentDescription = label }.lumaAction(click, radius = 23.dp, style = if (label == "Меню") Glass.BUTTON else null, enabled = enabled, clickLabel = label),
         contentAlignment = Alignment.Center) {
         icon?.let { LineIcon(it, Modifier.size(22.dp)) }
         glyph?.let { Symbol(it, 21.dp) }
@@ -479,7 +498,7 @@ private fun ActionRow(label: String, icon: Int, enabled: Boolean, subtitle: Stri
         Spacer(Modifier.width(8.dp))
         Symbol(Glyph.ARROW, 17.dp, Quiet)
     }
-    if (!styled) HorizontalDivider(color = Color(0x33ffffff))
+    if (!styled) HorizontalDivider(color = Cut)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -564,7 +583,7 @@ private fun AccountForm(model: AccountsModel, draft: Draft, enabled: Boolean) {
     draft.qr?.let { Text("Код из 6 цифр · ${it.algorithm.name} · ${it.period} с", color = Quiet, fontSize = 14.sp) }
     InlineMessage(model.message)
     GlassButton(if (model.busy) "Сохранение…" else "Сохранить",
-        model::save, Modifier.fillMaxWidth(), Glass.SILVER, enabled)
+        model::save, Modifier.fillMaxWidth(), Glass.PRIMARY, enabled)
 }
 
 @Composable
@@ -583,7 +602,7 @@ private fun PasswordForm(model: AccountsModel, export: Boolean, enabled: Boolean
         focus.clearFocus()
         keyboard?.hide()
         submit(password, confirmation)
-    }, Modifier.fillMaxWidth(), Glass.SILVER, enabled)
+    }, Modifier.fillMaxWidth(), Glass.PRIMARY, enabled)
     CancelButton(enabled, model::showBackup)
 }
 
@@ -595,7 +614,7 @@ private fun InlineMessage(message: String) {
 @Composable
 private fun fieldColors() = OutlinedTextFieldDefaults.colors(
     focusedContainerColor = Color(0xff141414), unfocusedContainerColor = Color(0xff0d0d0d),
-    unfocusedBorderColor = Color(0xff383838), focusedBorderColor = Quiet
+    unfocusedBorderColor = Color(0x22FFFFFF), focusedBorderColor = Quiet
 )
 
 @Composable

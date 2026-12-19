@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.compose.ui.platform.LocalView
+import android.view.HapticFeedbackConstants
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,34 +46,28 @@ internal val Red = Color(0xFFFFA29E)
 internal val Amber = Color(0xFFFFB45E)
 internal val LumaCurve = CubicBezierEasing(.18f, .76f, .19f, 1f)
 
-private val faintEdge = Brush.verticalGradient(
-    0f to Color(0x42FFFFFF), .32f to Color(0x18FFFFFF),
-    .82f to Color(0x16FFFFFF), 1f to Color(0x32FFFFFF)
-)
-private val pressLight = Brush.verticalGradient(listOf(Color(0x20FFFFFF), Color(0x06FFFFFF)))
-private val brightEdge = Brush.verticalGradient(
-    0f to Color(0x70FFFFFF), .30f to Color(0x28FFFFFF),
-    .82f to Color(0x20FFFFFF), 1f to Color(0x48FFFFFF)
-)
+private val pressLight = Brush.verticalGradient(listOf(Color(0x1AFFFFFF), Color(0x06FFFFFF)))
+private fun gradient(a: Long, b: Long, c: Long) = Brush.verticalGradient(listOf(Color(a), Color(b), Color(c)))
+private val surface = gradient(0xFF131313, 0xFF0D0D0D, 0xFF0A0A0A)
+private val button = gradient(0xFF191919, 0xFF141414, 0xFF101010)
+private val primary = gradient(0xFF272727, 0xFF202020, 0xFF1A1A1A)
+internal val Cut = Color(0x1AFFFFFF)
 
-internal enum class Glass(val fill: Brush, val edge: Brush = faintEdge) {
-    CARD(Brush.verticalGradient(0f to Color(0xFF141414), .38f to Color(0xFF0D0D0D),
-        1f to Color(0xFF0D0D0D))),
-    TRACK(Brush.verticalGradient(listOf(Color(0xFF0D0D0D), Color(0xFF080808)))),
-    FIELD(Brush.verticalGradient(listOf(Color(0xFF141414), Color(0xFF0D0D0D)))),
-    BUTTON(Brush.verticalGradient(listOf(Color(0xFF202020), Color(0xFF141414)))),
-    SELECTED(Brush.verticalGradient(listOf(Color(0xFF292929), Color(0xFF202020))), brightEdge),
-    FLOATING(Brush.verticalGradient(0f to Color(0xFF303030), .3f to Color(0xFF202020),
-        1f to Color(0xFF141414)), brightEdge),
-    SILVER(Brush.verticalGradient(listOf(Color(0xFFF5F5F5), Color(0xFFD4D4D4))), brightEdge),
-    PANEL(Brush.verticalGradient(0f to Color(0xFF202020), .10f to Color(0xFF141414),
-        .36f to Color(0xFF0D0D0D), 1f to Color(0xFF0D0D0D)), brightEdge)
+internal enum class Glass(val fill: Brush, val edge: Color) {
+    CARD(surface, Color(0x22FFFFFF)),
+    TRACK(surface, Color(0x22FFFFFF)),
+    FIELD(surface, Color(0x22FFFFFF)),
+    BUTTON(button, Color(0x26FFFFFF)),
+    SELECTED(primary, Color(0x44FFFFFF)),
+    FLOATING(primary, Color(0x44FFFFFF)),
+    PRIMARY(primary, Color(0x44FFFFFF)),
+    PANEL(surface, Color(0x22FFFFFF))
 }
 
 internal fun Modifier.glass(style: Glass, radius: Dp, topOnly: Boolean = false): Modifier {
     val shape = if (topOnly) RoundedCornerShape(topStart = radius, topEnd = radius)
         else RoundedCornerShape(radius)
-    return this.background(style.fill, shape).border(.64.dp, style.edge, shape)
+    return this.background(style.fill, shape).border(.65.dp, style.edge, shape)
 }
 
 /**
@@ -88,21 +84,23 @@ internal fun Modifier.lumaAction(
     selectedTab: Boolean? = null,
     clickLabel: String? = null,
 ): Modifier {
+    val view = LocalView.current
+    val action = { if (clickLabel != "Копировать код") view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); onClick() }
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     var touching by remember { mutableStateOf(false) }
     val down = enabled && (touching || pressed)
     val amount = animateFloatAsState(
-        if (down) 1f else 0f, tween(if (down) 90 else 180, easing = LumaCurve), label = "press"
+        if (down) 1f else 0f, tween(if (down) 95 else 175, easing = LumaCurve), label = "press"
     )
     val tap = if (selectedTab != null) {
-        Modifier.selectable(selectedTab, source, null, enabled, Role.Tab, onClick)
+        Modifier.selectable(selectedTab, source, null, enabled, Role.Tab, action)
     } else {
-        Modifier.clickable(source, null, enabled, clickLabel, Role.Button, onClick)
+        Modifier.clickable(source, null, enabled, clickLabel, Role.Button, action)
     }
     return this
         .graphicsLayer {
-            val scale = 1f - .025f * amount.value
+            val scale = 1f - .03f * amount.value
             scaleX = scale
             scaleY = scale
             alpha = if (enabled) 1f else .65f
@@ -137,10 +135,10 @@ internal fun GlassButton(
     style: Glass = Glass.BUTTON, enabled: Boolean = true,
     leading: (@Composable () -> Unit)? = null,
 ) {
-    val save = style == Glass.SILVER
+    val save = style == Glass.PRIMARY
     val add = style == Glass.FLOATING
     Row(
-        modifier.lumaAction(onClick, if (add) 40.dp else 16.dp, style, enabled)
+        modifier.lumaAction(onClick, 30.dp, style, enabled)
             .heightIn(min = if (save || add) 56.dp else 48.dp)
             .padding(horizontal = if (add) 21.dp else 7.dp, vertical = 9.dp),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
@@ -150,15 +148,15 @@ internal fun GlassButton(
             Spacer(Modifier.width(if (add) 10.dp else 6.dp))
         }
         Text(
-            text, color = if (save) Color.Black else Bright, textAlign = TextAlign.Center,
-            fontSize = (if (save) 19 else if (add) 17 else 14).sp,
+            text, color = Bright, textAlign = TextAlign.Center,
+            fontSize = 15.sp,
             lineHeight = (if (save || add) 24 else 19).sp,
-            fontWeight = if (save || add) FontWeight.SemiBold else FontWeight.Medium
+            fontWeight = FontWeight.Medium
         )
     }
 }
 
-internal enum class Glyph { PLUS, CALENDAR, ARROW, CLEAR, PIN, BACK, MORE, CATEGORY, NOTE, PRIORITY, BELL, REPEAT, TRASH, CHECK, CLOCK, LEFT, UP, DOWN }
+internal enum class Glyph { SETTINGS, PLUS, CALENDAR, ARROW, CLEAR, PIN, BACK, MORE, CATEGORY, NOTE, PRIORITY, BELL, REPEAT, TRASH, CHECK, CLOCK, LEFT, UP, DOWN }
 
 @Composable
 internal fun Symbol(glyph: Glyph, side: Dp, color: Color = Bright) {
@@ -167,6 +165,14 @@ internal fun Symbol(glyph: Glyph, side: Dp, color: Color = Bright) {
         fun line(x: Int, y: Int, endX: Int, endY: Int, width: Float = 1.8f) =
             drawLine(color, Offset(u*x, u*y), Offset(u*endX, u*endY), u*width, StrokeCap.Round)
         when (glyph) {
+            Glyph.SETTINGS -> {
+                drawCircle(color, 6.5f*u, style = Stroke(1.7f*u))
+                drawCircle(color, 2.4f*u, style = Stroke(1.6f*u))
+                for (i in 0..7) {
+                    val a = i * Math.PI / 4
+                    drawLine(color, Offset((12+7*kotlin.math.cos(a)).toFloat()*u, (12+7*kotlin.math.sin(a)).toFloat()*u), Offset((12+10*kotlin.math.cos(a)).toFloat()*u, (12+10*kotlin.math.sin(a)).toFloat()*u), 1.8f*u, StrokeCap.Round)
+                }
+            }
             Glyph.PIN -> {
                 line(10,2,21,8); line(12,4,8,10); line(8,10,3,11)
                 line(3,11,16,19); line(16,19,15,14); line(15,14,19,7); line(9,15,5,22)
@@ -225,4 +231,13 @@ internal fun Symbol(glyph: Glyph, side: Dp, color: Color = Bright) {
             }
         }
     }
+}
+
+
+@Composable
+internal fun Modifier.lumaAppear(): Modifier {
+    var visible by remember { mutableStateOf(false) }
+    val progress = animateFloatAsState(if (visible) 1f else 0f, tween(220, easing = LumaCurve), label = "appear")
+    LaunchedEffect(Unit) { visible = true }
+    return graphicsLayer { alpha = .2f + .8f * progress.value; translationY = 10.dp.toPx() * (1f - progress.value) }
 }
