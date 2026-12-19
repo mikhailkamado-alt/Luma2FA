@@ -50,6 +50,11 @@
 
 Исходники исторических версий доступны по тегам Git, а APK — в [разделе релизов](https://github.com/mikhailkamado-alt/Luma2FA/releases).
 
+## Разработчики
+
+- [mikhailkamado-alt](https://github.com/mikhailkamado-alt) — автор и разработчик приложения.
+- **OpenAI Codex** — ИИ-помощник в разработке, настройке автоматических проверок и подготовке документации.
+
 ## Коллекция Luma
 
 - [LumaQR](https://github.com/mikhailkamado-alt/LumaQR)
