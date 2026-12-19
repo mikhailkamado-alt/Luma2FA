@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -233,10 +234,18 @@ internal fun AccountsScreen(model: AccountsModel, finish: () -> Unit) {
         }
     }
     deletion?.let { (account, temporary) ->
-        AlertDialog(onDismissRequest = { deletion = null }, title = { Text("Удалить аккаунт?") },
-            text = { Text(if (temporary) account.name else account.name + "\n\nУбедитесь, что у вас есть резервная копия или другой способ входа.") }, containerColor = Color(0xff141414), properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
-            confirmButton = { TextButton({ deletion = null; model.remove(account, temporary) }) { Text("Удалить", color = Red) } },
-            dismissButton = { TextButton({ deletion = null }) { Text("Отмена") } })
+        AlertDialog(
+            onDismissRequest = { deletion = null },
+            modifier = Modifier.glass(Glass.PANEL, 28.dp),
+            shape = RoundedCornerShape(28.dp),
+            containerColor = Color.Transparent,
+            tonalElevation = 0.dp,
+            title = { Text("Удалить аккаунт?", color = Bright, fontWeight = FontWeight.Medium) },
+            text = { Text(if (temporary) account.name else account.name + "\n\nУбедитесь, что у вас есть резервная копия или другой способ входа.", color = Quiet) },
+            properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+            confirmButton = { DeleteDialogAction("Удалить", destructive = true) { deletion = null; model.remove(account, temporary) } },
+            dismissButton = { DeleteDialogAction("Отмена") { deletion = null } }
+        )
     }
 
     val requested = model.panel.takeUnless { it == Panel.NONE || it == Panel.CAMERA }
@@ -365,11 +374,25 @@ private fun Card(account: Account, clock: OtpClock, temporary: Boolean, copy: ()
             }
             Box {
                 IconAction("Действия с аккаунтом", glyph = Glyph.MORE) { menu = true }
-                DropdownMenu(menu, { menu = false }, containerColor = Color(0xff141414), tonalElevation = 0.dp) {
-                    DropdownMenuItem(text = { Text("Переименовать") }, onClick = { menu = false; edit() })
-                    if (!temporary) DropdownMenuItem(text = { Text(if (account.pinned) "Открепить" else "Закрепить") },
-                        onClick = { menu = false; pin() })
-                    DropdownMenuItem(text = { Text("Удалить", color = Red) }, onClick = { menu = false; remove() })
+                DropdownMenu(
+                    expanded = menu,
+                    onDismissRequest = { menu = false },
+                    modifier = Modifier.widthIn(min = 216.dp, max = 280.dp).glass(Glass.PANEL, 22.dp),
+                    shape = RoundedCornerShape(22.dp),
+                    containerColor = Color.Transparent,
+                    tonalElevation = 0.dp,
+                    shadowElevation = 0.dp,
+                    properties = PopupProperties(focusable = true, securePolicy = SecureFlagPolicy.SecureOn)
+                ) {
+                    AccountMenuAction("Переименовать", Glyph.EDIT) { menu = false; edit() }
+                    if (!temporary) {
+                        AccountMenuDivider()
+                        AccountMenuAction(if (account.pinned) "Открепить" else "Закрепить", Glyph.PIN) {
+                            menu = false; pin()
+                        }
+                    }
+                    AccountMenuDivider()
+                    AccountMenuAction("Удалить", Glyph.TRASH, destructive = true) { menu = false; remove() }
                 }
             }
         }
@@ -387,6 +410,37 @@ private fun Card(account: Account, clock: OtpClock, temporary: Boolean, copy: ()
                 Countdown(account.period, clock, Modifier.padding(start = 11.dp, end = 6.dp))
             }
         }
+    }
+}
+
+/** Reuse the same glass and press feedback as the rest of the app.
+ * DropdownMenu retains viewport-aware placement, focus, dismissal and scrolling. */
+@Composable
+private fun AccountMenuAction(label: String, glyph: Glyph, destructive: Boolean = false, click: () -> Unit) {
+    val color = if (destructive) Red else Bright
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp)
+            .lumaAction(click, radius = 14.dp, style = Glass.BUTTON)
+            .heightIn(min = 48.dp).padding(horizontal = 13.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Symbol(glyph, 20.dp, color)
+        Spacer(Modifier.width(11.dp))
+        Text(label, color = color, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
+private fun AccountMenuDivider() {
+    HorizontalDivider(Modifier.padding(horizontal = 18.dp, vertical = 3.dp), color = Cut, thickness = .65.dp)
+}
+
+@Composable
+private fun DeleteDialogAction(label: String, destructive: Boolean = false, click: () -> Unit) {
+    Box(Modifier.lumaAction(click, radius = 30.dp, style = if (destructive) Glass.PRIMARY else Glass.BUTTON)
+        .heightIn(min = 48.dp).padding(horizontal = 15.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center) {
+        Text(label, color = if (destructive) Red else Bright, fontSize = 15.sp, fontWeight = FontWeight.Medium)
     }
 }
 

@@ -156,7 +156,7 @@ internal fun GlassButton(
     }
 }
 
-internal enum class Glyph { SETTINGS, PLUS, CALENDAR, ARROW, CLEAR, PIN, BACK, MORE, CATEGORY, NOTE, PRIORITY, BELL, REPEAT, TRASH, CHECK, CLOCK, LEFT, UP, DOWN }
+internal enum class Glyph { SETTINGS, EDIT, PLUS, CALENDAR, ARROW, CLEAR, PIN, BACK, MORE, CATEGORY, NOTE, PRIORITY, BELL, REPEAT, TRASH, CHECK, CLOCK, LEFT, UP, DOWN }
 
 @Composable
 internal fun Symbol(glyph: Glyph, side: Dp, color: Color = Bright) {
@@ -186,6 +186,11 @@ internal fun Symbol(glyph: Glyph, side: Dp, color: Color = Bright) {
             Glyph.CATEGORY -> {
                 line(2,7,12,2); line(12,2,22,7)
                 for (i in 7..17 step 5) { line(2,i,12,i+5); line(12,i+5,22,i) }
+            }
+            Glyph.EDIT -> {
+                line(4, 16, 16, 4); line(16, 4, 20, 8)
+                line(20, 8, 8, 20); line(8, 20, 3, 21); line(3, 21, 4, 16)
+                line(13, 7, 17, 11)
             }
             Glyph.NOTE -> {
                 drawRoundRect(color, Offset(3*u,2*u), Size(18*u,20*u), CornerRadius(3*u), style = Stroke(1.7f*u))
