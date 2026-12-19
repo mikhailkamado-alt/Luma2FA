@@ -1,33 +1,35 @@
-<p align="center"><img src="docs/assets/icon.png" width="112" alt="Luma2FA icon"></p>
+<p align="center"><img src="docs/assets/icon.png" width="112" alt="Иконка Luma2FA"></p>
 <h1 align="center">Luma2FA</h1>
-<p align="center">Two-factor authentication code generator · Luma Glass · Android</p>
-<p align="center"><a href="https://github.com/mikhailkamado-alt/Luma2FA/releases/tag/v1.2.3">Download APK · v1.2.3</a> · <a href="https://github.com/mikhailkamado-alt/Luma2FA/releases">All releases</a></p>
+<p align="center">Генератор кодов двухфакторной аутентификации · Luma Glass · Android</p>
+<p align="center"><a href="https://github.com/mikhailkamado-alt/Luma2FA/releases/tag/v1.2.3">Скачать APK · v1.2.3</a> · <a href="https://github.com/mikhailkamado-alt/Luma2FA/releases">Все версии</a></p>
 
-## Features
+## Возможности
 
-- Generate six-digit authentication codes
-- Manage permanent and temporary entries
-- Import and export accounts
+- Шестизначные одноразовые коды
+- Постоянные и временные записи
+- Импорт и экспорт аккаунтов
 
-## Design
+## Оформление
 
-AMOLED black, minimal controls and the Luma Glass visual style.
+Чёрный AMOLED-фон, минималистичный интерфейс и фирменный стиль Luma Glass.
 
-## Installation
+## Установка
 
-Download the APK from Releases and open it on your Android device. Only allow installation from a trusted source. APK signatures and device compatibility have not been independently verified.
+Скачайте APK из раздела релизов и откройте его на Android. Разрешайте установку только из доверенных источников.
 
-## Build from source
+Во всех проверенных локальных версиях используется одинаковый сертификат подписи.
 
-Open the project in Android Studio with the appropriate Android SDK and JDK, or run `./gradlew assembleDebug` from the project root if the Gradle wrapper is available.
+Цифровые подписи локальных архивных APK проверены утилитой apksigner. Соответствие загруженных файлов локальным копиям и работоспособность на устройствах отдельно не подтверждены.
 
-See [original project documentation](docs/README-original.md).
+## Сборка из исходного кода
 
-## Version history
+Откройте проект в Android Studio с подходящими Android SDK и JDK. При наличии Gradle Wrapper можно выполнить `./gradlew assembleDebug` в корне проекта.
 
-Historical source snapshots are available through Git tags. See [Releases](https://github.com/mikhailkamado-alt/Luma2FA/releases) for archived APKs.
+## История версий
 
-## Luma collection
+Исходники исторических версий доступны по тегам Git, а APK — в [разделе релизов](https://github.com/mikhailkamado-alt/Luma2FA/releases).
+
+## Коллекция Luma
 
 - [LumaQR](https://github.com/mikhailkamado-alt/LumaQR)
 - [LumaText](https://github.com/mikhailkamado-alt/LumaText)
