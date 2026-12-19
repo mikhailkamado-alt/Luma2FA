@@ -1,0 +1,510 @@
+package app.luma.twofa
+
+import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.os.PersistableBundle
+import android.view.TextureView
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private fun nowSeconds() = Math.floorDiv(System.currentTimeMillis(), 1000L)
+
+@Composable
+internal fun AccountsScreen(model: AccountsModel, finish: () -> Unit) {
+    val context = LocalContext.current
+    val owner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    var menu by remember { mutableStateOf(false) }
+    var deletion by remember { mutableStateOf<Pair<Account, Boolean>?>(null) }
+
+    val photo = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        val target = model.pendingImage
+        model.pendingImage = null
+        if (target != null && uri != null) model.photo(uri, target)
+    }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val target = model.pendingCamera
+        model.pendingCamera = null
+        if (target != null && granted) model.camera(target)
+        else if (!granted) model.tell("Разрешите камеру в настройках или выберите QR из галереи")
+    }
+    val backupOut = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) {
+        model.finishExport(it)
+    }
+    val backupIn = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { model.openImport(it) }
+
+    BackHandler {
+        if (model.panel != Panel.NONE) model.dismiss() else if (!model.busy) finish()
+    }
+    if (model.panel == Panel.CAMERA) {
+        Camera(model, model::dismiss)
+        return
+    }
+    LaunchedEffect(model.notice?.first) {
+        model.notice?.second?.let {
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(it, duration = SnackbarDuration.Short)
+        }
+    }
+    val seconds = produceState(nowSeconds(), owner) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                val millis = System.currentTimeMillis()
+                value = Math.floorDiv(millis, 1000L)
+                delay(1000L - Math.floorMod(millis, 1000L))
+            }
+        }
+    }
+    val isTemp = model.temporaryTab
+    val list = if (isTemp) model.temporary else model.permanent
+    val query = if (isTemp) "" else model.query.trim()
+    val visible = remember(list, query) {
+        list.filter { it.name.contains(query, ignoreCase = true) || it.label.contains(query, ignoreCase = true) }
+            .sortedByDescending { it.pinned }
+    }
+    fun copy(account: Account) {
+        scope.launch {
+            val value = withContext(Dispatchers.Default) { otp(account, counter(nowSeconds(), account.period)) }
+            val clip = ClipData.newPlainText("Код подтверждения", value)
+            clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+            context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+            model.tell("Код скопирован")
+        }
+    }
+    Box(Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(WindowInsets.safeDrawing)) {
+        Box(Modifier.align(Alignment.TopCenter).widthIn(max = 610.dp).fillMaxSize()) {
+            Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text("Luma2FA", Modifier.weight(1f).semantics { heading() }, color = Bright,
+                        fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold)
+                    Box {
+                        IconAction("Меню", glyph = Glyph.MORE) { menu = true }
+                        DropdownMenu(menu, { menu = false }) {
+                            DropdownMenuItem(text = { Text("Импорт") }, enabled = model.loaded && !model.busy,
+                                onClick = {
+                                    menu = false
+                                    if (runCatching { backupIn.launch(arrayOf("*/*")) }.isFailure)
+                                        model.tell("На устройстве недоступен выбор файлов")
+                                })
+                            DropdownMenuItem(text = { Text("Экспорт") },
+                                enabled = model.loaded && model.permanent.isNotEmpty() && !model.busy,
+                                onClick = { menu = false; model.beginExport() })
+                        }
+                    }
+                }
+                Tabs(isTemp) { model.temporaryTab = it }
+                Spacer(Modifier.height(14.dp))
+                if (isTemp) {
+                    Row(Modifier.padding(horizontal = 5.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        LineIcon(R.drawable.ic_shield, Modifier.size(19.dp), Quiet)
+                        Spacer(Modifier.width(10.dp))
+                        Text("Временные аккаунты удаляются при закрытии приложения", color = Quiet,
+                            fontSize = 13.sp, lineHeight = 19.sp)
+                    }
+                } else {
+                    OutlinedTextField(model.query, { model.query = it.take(160) }, Modifier.fillMaxWidth(),
+                        singleLine = true, placeholder = { Text("Поиск аккаунтов") },
+                        leadingIcon = { LineIcon(R.drawable.ic_search, Modifier.size(20.dp), Quiet) },
+                        trailingIcon = if (model.query.isBlank()) null else {
+                            { IconAction("Очистить поиск", glyph = Glyph.CLEAR) { model.query = "" } }
+                        },
+                        shape = RoundedCornerShape(24.dp), colors = fieldColors())
+                }
+                Spacer(Modifier.height(15.dp))
+                if (visible.isNotEmpty()) {
+                    key(isTemp) {
+                        LazyColumn(contentPadding = PaddingValues(bottom = 110.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            items(visible, key = { it.id }, contentType = { "account" }) { account ->
+                                Card(account, seconds, isTemp, { copy(account) },
+                                    { model.edit(account, isTemp) }, { model.pin(account) },
+                                    { deletion = account to isTemp })
+                            }
+                        }
+                    }
+                } else {
+                    Box(Modifier.fillMaxWidth().weight(1f).padding(bottom = 112.dp), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            LineIcon(R.drawable.ic_shield, Modifier.size(38.dp), Color(0xff78787e))
+                            Spacer(Modifier.height(13.dp))
+                            val message = when {
+                                !isTemp && model.failed -> "Хранилище недоступно"
+                                !isTemp && !model.loaded -> "Открываем хранилище…"
+                                query.isNotEmpty() -> "Аккаунты не найдены"
+                                isTemp -> "Нет временных аккаунтов"
+                                else -> "Нет постоянных аккаунтов"
+                            }
+                            Text(message, color = Quiet, textAlign = TextAlign.Center)
+                            if (!isTemp && model.failed) TextButton(onClick = model::load) { Text("Повторить") }
+                        }
+                    }
+                }
+            }
+            Column(Modifier.align(Alignment.BottomEnd).padding(horizontal = 16.dp, vertical = 14.dp),
+                horizontalAlignment = Alignment.End) {
+                SnackbarHost(snackbar) { data ->
+                    Snackbar(data, modifier = Modifier.padding(bottom = 10.dp), shape = RoundedCornerShape(16.dp),
+                        containerColor = Color(0xff262627), contentColor = Bright)
+                }
+                GlassButton("Добавить", model::showAdd, style = Glass.FLOATING,
+                    enabled = !model.busy && (model.loaded || isTemp), leading = { Symbol(Glyph.PLUS, 20.dp) })
+            }
+        }
+    }
+    deletion?.let { (account, temporary) ->
+        AlertDialog(onDismissRequest = { deletion = null }, title = { Text("Удалить аккаунт?") },
+            text = { Text(account.name) }, properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+            confirmButton = { TextButton({ deletion = null; model.remove(account, temporary) }) { Text("Удалить", color = Red) } },
+            dismissButton = { TextButton({ deletion = null }) { Text("Отмена") } })
+    }
+
+    when (model.panel) {
+        Panel.NONE -> Unit
+        Panel.ADD -> SecureSheet("Добавить аккаунт", model.busy, model::dismiss) {
+            Text(if (model.source()) "Во временные" else "В постоянные", color = Quiet, fontSize = 14.sp)
+            ActionRow("Сканировать QR", R.drawable.ic_camera, !model.busy) {
+                val target = model.source()
+                if (context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
+                    model.camera(target)
+                else {
+                    model.pendingCamera = target
+                    permission.launch(Manifest.permission.CAMERA)
+                }
+            }
+            ActionRow("QR из галереи", R.drawable.ic_image, !model.busy) {
+                model.pendingImage = model.source()
+                model.dismiss()
+                if (runCatching { photo.launch("image/*") }.isFailure) {
+                    model.pendingImage = null
+                    model.tell("Галерея недоступна на этом устройстве")
+                }
+            }
+            ActionRow("Ввести ключ", R.drawable.ic_shield, !model.busy, model::manual)
+            GlassButton("Отмена", model::dismiss, Modifier.fillMaxWidth().padding(top = 12.dp), enabled = !model.busy)
+        }
+        Panel.CAMERA -> Unit
+        Panel.FORM -> model.draft?.let { form -> key(form) { AccountForm(model, form) } }
+        Panel.EXPORT -> PasswordForm(model, true) { password, confirm ->
+            if (model.prepareExport(password, confirm)) {
+                if (runCatching { backupOut.launch("Luma2FA.luma2fa") }.isFailure) {
+                    model.finishExport(null)
+                    model.tell("Не удалось открыть выбор файла")
+                }
+            }
+        }
+        Panel.IMPORT -> PasswordForm(model, false) { password, _ -> model.readImport(password) }
+        Panel.PREVIEW -> SecureSheet("Импорт аккаунтов", model.busy, model::dismiss) {
+            val preview = model.preview
+            if (preview != null) {
+                Text("Добавить · ${preview.additions.size}", color = Bright)
+                Text("Уже есть в списке или повторяются в файле · ${preview.duplicates}", color = Quiet)
+                InlineMessage(model.message)
+                GlassButton(if (preview.additions.isEmpty()) "Готово" else "Добавить аккаунты",
+                    model::confirmImport, Modifier.fillMaxWidth(), Glass.SILVER, !model.busy)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Tabs(temporary: Boolean, change: (Boolean) -> Unit) {
+    val x by animateFloatAsState(if (temporary) 1f else 0f, tween(175, easing = LumaCurve), label = "tab")
+    Box(Modifier.fillMaxWidth().glass(Glass.TRACK, 26.dp)) {
+        Box(Modifier.matchParentSize().padding(1.dp)) {
+            Box(Modifier.fillMaxHeight().fillMaxWidth(.5f)
+                .graphicsLayer { translationX = size.width * x }.glass(Glass.SELECTED, 25.dp))
+        }
+        Row(Modifier.fillMaxWidth().selectableGroup()) {
+            listOf(false to "Постоянные", true to "Временные").forEach { (tab, text) ->
+                Box(Modifier.weight(1f).lumaAction({ change(tab) }, 25.dp, selectedTab = tab == temporary)
+                    .heightIn(min = 48.dp).padding(horizontal = 4.dp, vertical = 9.dp),
+                    contentAlignment = Alignment.Center) {
+                    Text(text, color = Bright, fontSize = 14.sp, textAlign = TextAlign.Center,
+                        fontWeight = if (tab == temporary) FontWeight.SemiBold else FontWeight.Normal)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Card(account: Account, clock: State<Long>, temporary: Boolean, copy: () -> Unit,
+                 edit: () -> Unit, pin: () -> Unit, remove: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    val big = LocalDensity.current.fontScale > 1.25f || LocalConfiguration.current.screenWidthDp < 345
+    Column(Modifier.fillMaxWidth().glass(Glass.CARD, 19.dp).padding(start = 16.dp, end = 8.dp, bottom = 10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            LineIcon(if (account.pinned) R.drawable.ic_pin else R.drawable.ic_shield,
+                Modifier.size(20.dp).then(if (account.pinned) Modifier.semantics { contentDescription = "Закреплено" } else Modifier),
+                if (account.pinned) Bright else Quiet)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f).padding(vertical = 11.dp)) {
+                Text(account.name, color = Bright, fontSize = 17.sp, lineHeight = 22.sp,
+                    fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (account.label.isNotBlank()) Text(account.label, color = Quiet, fontSize = 13.sp,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            Box {
+                IconAction("Действия с аккаунтом", glyph = Glyph.MORE) { menu = true }
+                DropdownMenu(menu, { menu = false }) {
+                    DropdownMenuItem(text = { Text("Переименовать") }, onClick = { menu = false; edit() })
+                    if (!temporary) DropdownMenuItem(text = { Text(if (account.pinned) "Открепить" else "Закрепить") },
+                        onClick = { menu = false; pin() })
+                    DropdownMenuItem(text = { Text("Удалить", color = Red) }, onClick = { menu = false; remove() })
+                }
+            }
+        }
+        if (big) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Code(account, clock, Modifier.weight(1f), 27)
+                IconAction("Копировать код", icon = R.drawable.ic_copy, click = copy)
+            }
+            Countdown(account.period, clock, Modifier.padding(top = 3.dp))
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Code(account, clock, Modifier.weight(1f), 30)
+                IconAction("Копировать код", icon = R.drawable.ic_copy, click = copy)
+                Box(Modifier.height(27.dp).width(1.dp).background(Color(0xff55555a)))
+                Countdown(account.period, clock, Modifier.padding(start = 11.dp, end = 6.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun Code(account: Account, clock: State<Long>, modifier: Modifier, font: Int) {
+    val time by remember(account, clock) { derivedStateOf { counter(clock.value, account.period) } }
+    val result by produceState<Pair<Long, String>?>(null, account, time) {
+        value = time to withContext(Dispatchers.Default) { otp(account, time) }
+    }
+    val value = result?.takeIf { it.first == time }?.second
+    Text(value?.let { it.take(3) + " " + it.takeLast(3) } ?: "··· ···", modifier = modifier,
+        color = Bright, fontFamily = FontFamily.Monospace, fontSize = font.sp, maxLines = 1,
+        lineHeight = (font + 7).sp, overflow = TextOverflow.Ellipsis,
+        fontWeight = FontWeight.Medium, letterSpacing = .5.sp)
+}
+
+@Composable
+private fun Countdown(period: Int, clock: State<Long>, modifier: Modifier) {
+    val left = remaining(clock.value, period)
+    val color = if (left <= 5) Color(0xffffb44d) else Amber.copy(alpha = .80f)
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Canvas(Modifier.size(20.dp)) {
+            val stroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
+            drawCircle(Color(0xff3d3c3a), style = stroke)
+            drawArc(color, -90f, 360f * left / period, false, style = stroke)
+        }
+        Spacer(Modifier.width(7.dp))
+        Text("$left с", color = color, fontSize = 13.sp, softWrap = false)
+    }
+}
+
+@Composable
+internal fun LineIcon(id: Int, modifier: Modifier, color: Color = Bright) {
+    Icon(painterResource(id), contentDescription = null, modifier = modifier, tint = color)
+}
+
+@Composable
+internal fun IconAction(label: String, icon: Int? = null, glyph: Glyph? = null, click: () -> Unit) {
+    Box(Modifier.size(48.dp).semantics { contentDescription = label }.lumaAction(click, radius = 23.dp),
+        contentAlignment = Alignment.Center) {
+        icon?.let { LineIcon(it, Modifier.size(22.dp)) }
+        glyph?.let { Symbol(it, 21.dp) }
+    }
+}
+
+@Composable
+private fun ActionRow(label: String, icon: Int, enabled: Boolean, click: () -> Unit) {
+    Row(Modifier.fillMaxWidth().lumaAction(click, enabled = enabled).heightIn(min = 54.dp)
+        .padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        LineIcon(icon, Modifier.size(23.dp))
+        Spacer(Modifier.width(15.dp))
+        Text(label, color = Bright, fontSize = 16.sp, modifier = Modifier.weight(1f))
+        Symbol(Glyph.ARROW, 17.dp, Quiet)
+    }
+    HorizontalDivider(color = Color(0x33ffffff))
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SecureSheet(title: String, busy: Boolean, dismiss: () -> Unit, body: @Composable ColumnScope.() -> Unit) {
+    val currentBusy by rememberUpdatedState(busy)
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true,
+        confirmValueChange = { it != SheetValue.Hidden || !currentBusy })
+    val config = LocalConfiguration.current
+    val night = remember(config) { Configuration(config).apply {
+        uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_YES
+    } }
+    CompositionLocalProvider(LocalConfiguration provides night) {
+        ModalBottomSheet(onDismissRequest = dismiss, sheetState = sheet, dragHandle = null,
+            containerColor = Color.Transparent, contentColor = Bright, scrimColor = Color.Black.copy(alpha = .64f),
+            tonalElevation = 0.dp, shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp),
+            properties = ModalBottomSheetProperties(securePolicy = SecureFlagPolicy.SecureOn),
+            contentWindowInsets = { WindowInsets.safeDrawing }) {
+            Column(Modifier.fillMaxWidth().glass(Glass.PANEL, 30.dp, topOnly = true)
+                .imePadding().verticalScroll(rememberScrollState()).padding(start = 19.dp, end = 19.dp, top = 10.dp, bottom = 21.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.align(Alignment.CenterHorizontally).size(40.dp, 5.dp)
+                    .background(Color(0xff88888d), RoundedCornerShape(8.dp)))
+                Text(title, fontSize = 25.sp, lineHeight = 31.sp, color = Bright,
+                    fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
+                body()
+            }
+        }
+    }
+}
+
+@Composable
+private fun AccountForm(model: AccountsModel, draft: Draft) {
+    SecureSheet(if (draft.original == null) "Добавить аккаунт" else "Переименовать", model.busy, model::dismiss) {
+        Text(if (draft.temporary) "Временный аккаунт" else "Постоянный аккаунт", color = Quiet)
+        ValueField("Название аккаунта", draft.name, 160, !model.busy) { draft.name = it }
+        ValueField("Подпись (необязательно)", draft.label, 160, !model.busy) { draft.label = it }
+        if (draft.qr == null && draft.original == null) {
+            SecretField("Секретный ключ Base32", draft.secret, 1024, !model.busy) { draft.secret = it }
+        }
+        draft.qr?.let { Text("Код из 6 цифр · ${it.algorithm.name} · ${it.period} с", color = Quiet, fontSize = 14.sp) }
+        InlineMessage(model.message)
+        GlassButton(if (model.busy) "Сохранение…" else "Сохранить",
+            model::save, Modifier.fillMaxWidth(), Glass.SILVER, !model.busy)
+    }
+}
+
+@Composable
+private fun PasswordForm(model: AccountsModel, export: Boolean, submit: (String, String) -> Unit) {
+    var password by remember { mutableStateOf("") }
+    var confirmation by remember { mutableStateOf("") }
+    SecureSheet(if (export) "Экспорт аккаунтов" else "Пароль резервной копии", model.busy, model::dismiss) {
+        if (export) Text("Файл содержит только постоянные аккаунты. Пароль понадобится для импорта.", color = Quiet)
+        SecretField("Пароль", password, 256, !model.busy) { password = it }
+        if (export) SecretField("Повторите пароль", confirmation, 256, !model.busy) { confirmation = it }
+        InlineMessage(model.message)
+        GlassButton(if (model.busy) "Чтение файла…" else if (export) "Выбрать файл" else "Проверить файл",
+            { submit(password, confirmation) }, Modifier.fillMaxWidth(), Glass.SILVER, !model.busy)
+    }
+}
+
+@Composable
+private fun InlineMessage(message: String) {
+    if (message.isNotBlank()) Text(message, color = Red, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+}
+
+@Composable
+private fun fieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedContainerColor = Color(0xff181819), unfocusedContainerColor = Color(0xff111112),
+    unfocusedBorderColor = Color(0xff4b4b50), focusedBorderColor = Color(0xffb6b6bd)
+)
+
+@Composable
+private fun ValueField(label: String, value: String, max: Int, enabled: Boolean, change: (String) -> Unit) {
+    OutlinedTextField(value, { change(it.take(max)) }, Modifier.fillMaxWidth(), singleLine = true, enabled = enabled,
+        label = { Text(label) }, shape = RoundedCornerShape(15.dp), colors = fieldColors())
+}
+
+@Composable
+private fun SecretField(label: String, value: String, max: Int, enabled: Boolean, change: (String) -> Unit) {
+    var revealed by remember { mutableStateOf(false) }
+    OutlinedTextField(value, { change(it.take(max)) }, Modifier.fillMaxWidth(), singleLine = true, enabled = enabled,
+        label = { Text(label) }, shape = RoundedCornerShape(15.dp), colors = fieldColors(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+        visualTransformation = if (revealed) VisualTransformation.None else PasswordVisualTransformation(),
+        trailingIcon = { IconAction(if (revealed) "Скрыть" else "Показать", icon = R.drawable.ic_eye) { revealed = !revealed } })
+}
+
+@Composable
+private fun Camera(model: AccountsModel, close: () -> Unit) {
+    val context = LocalContext.current
+    val owner = LocalLifecycleOwner.current
+    val lifecycle by owner.lifecycle.currentStateAsState()
+    val view = remember { TextureView(context) }
+    val target = model.source()
+    var error by remember { mutableStateOf("") }
+    var ready by remember { mutableStateOf(false) }
+    val resumed = lifecycle.isAtLeast(Lifecycle.State.RESUMED)
+    DisposableEffect(view, resumed) {
+        val camera = if (resumed) {
+            ready = false
+            Lens(context, view, ScanGate(), true, object : Lens.Events {
+                override fun ready(flash: Boolean, maxZoom: Float) = Unit
+                override fun firstFrame() { ready = true }
+                override fun found(text: String) { model.qr(text, target) }
+                override fun error(description: String) { error = description }
+            })
+        } else null
+        onDispose { camera?.close() }
+    }
+    Box(Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(WindowInsets.safeDrawing)) {
+        AndroidView(factory = { view }, modifier = Modifier.fillMaxSize())
+        Row(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = .76f)).padding(horizontal = 9.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            IconAction("Назад", glyph = Glyph.BACK, click = close)
+            Text("Сканировать QR", color = Bright, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Canvas(Modifier.align(Alignment.Center).size(235.dp)) {
+            val a = 1.dp.toPx()
+            val b = size.width - a
+            val l = 22.dp.toPx()
+            for ((x, dx) in listOf(a to l, b to -l)) for ((y, dy) in listOf(a to l, b to -l)) {
+                drawLine(Bright, Offset(x, y), Offset(x + dx, y), 2.dp.toPx(), StrokeCap.Round)
+                drawLine(Bright, Offset(x, y), Offset(x, y + dy), 2.dp.toPx(), StrokeCap.Round)
+            }
+        }
+        Text(error.ifBlank { if (ready) "Наведите камеру на QR-код TOTP" else "Открываем камеру…" },
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = .76f))
+                .padding(22.dp), color = Bright, textAlign = TextAlign.Center)
+    }
+}
