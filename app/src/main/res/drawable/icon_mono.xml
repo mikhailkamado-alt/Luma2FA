@@ -1,4 +1,13 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#FFFFFF" android:pathData="M27,41 Q26,35 32,34 L36,33 V71 Q36,78 43,78 L40,81 Q34,82 33,76 Z"/>
-    <path android:fillColor="#FFFFFF" android:fillType="evenOdd" android:pathData="M36,35 Q36,28 43,28 H70 Q77,28 77,35 V71 Q77,78 70,78 H43 Q36,78 36,71 Z M57,35 L71,41 V52 C71,61 66,67 57,72 C48,67 43,61 43,52 V41 Z M57,38.5 L46,43.2 V52 C46,59.5 50,64.5 57,68.4 C64,64.5 68,59.5 68,52 V43.2 Z"/>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="1254" android:viewportHeight="1254">
+    <group android:pivotX="627" android:pivotY="627" android:scaleX="0.82" android:scaleY="0.82">
+        <!-- Rear card, visible outside the front silhouette. -->
+        <path android:fillColor="#FFFFFF" android:pathData="M371,319 L310,333 Q225,350 244,438 L328,946 Q341,1022 416,1008 L657,960 L479,960 Q367,960 367,852 L367,351 Z"/>
+        <!-- Front card with the curved shield outline cut out for themed icons. -->
+        <path android:fillColor="#FFFFFF" android:fillType="evenOdd"
+            android:pathData="M470,244 H848 Q953,244 953,350 V854 Q953,959 848,959 H472 Q367,959 367,854 V350 Q367,244 470,244 Z
+            M659,379 Q672,379 688,391 Q746,429 823,431 Q849,432 849,457 V570 Q849,713 679,810 Q659,822 641,810 Q470,713 470,570 V457 Q470,431 497,431 Q575,429 631,391 Q647,379 659,379 Z
+            M659,423 Q661,423 669,428 Q728,464 800,472 Q806,472 806,478 V570 Q806,688 659,773 Q512,688 512,570 V478 Q512,472 518,472 Q590,464 650,428 Q657,423 659,423 Z"/>
+    </group>
 </vector>
