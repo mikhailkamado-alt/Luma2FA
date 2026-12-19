@@ -1,56 +1,35 @@
-# Luma2FA 1.2.3
+<p align="center"><img src="docs/assets/icon.png" width="112" alt="Luma2FA icon"></p>
+<h1 align="center">Luma2FA</h1>
+<p align="center">Two-factor authentication code generator · Luma Glass · Android</p>
+<p align="center"><a href="https://github.com/mikhailkamado-alt/Luma2FA/releases/tag/v1.2.3">Download APK · v1.2.3</a> · <a href="https://github.com/mikhailkamado-alt/Luma2FA/releases">All releases</a></p>
 
-Офлайн-аутентификатор для Android 8.0 и новее. Постоянные аккаунты сохраняются локально. Секреты в Room хранятся зашифрованными. Несколько временных аккаунтов живут в памяти одной задачи приложения и исключены из резервных копий.
+## Features
 
-## Использование
+- Generate six-digit authentication codes
+- Manage permanent and temporary entries
+- Import and export accounts
 
-- Выберите вкладку, затем нажмите «Добавить». Можно отсканировать QR камерой, выбрать картинку или ввести ключ Base32.
-- Код копируется без пробела. Таймер показывает, когда сменится текущий код. Luma2FA использует системное время.
-- В меню карточки можно изменить название, закрепить постоянный аккаунт или удалить запись.
-- Сворачивание через «Домой» и поворот экрана сохраняют временную сессию. «Назад» на главном экране завершает её. После удаления задачи из недавних или завершения процесса временные аккаунты отсутствуют.
-- Кнопка меню (шестерёнка) позволяет экспортировать постоянные аккаунты в зашифрованный файл `.luma2fa` и импортировать такой файл. Импорт показывает число новых записей и дубликатов до подтверждения. Пароль нужен для восстановления.
-- Для QR поддерживается `otpauth://totp/` с шестью цифрами, SHA-1, SHA-256 или SHA-512 и периодом 1–3600 секунд. По умолчанию используются SHA-1 и 30 секунд. При ручном вводе используются параметры по умолчанию.
+## Design
 
-## Сборка
+AMOLED black, minimal controls and the Luma Glass visual style.
 
-Откройте каталог Luma2FA в Android Studio. Используйте JDK 17, Android SDK Platform 35 и Android Build Tools 35.0.0. Gradle Wrapper загружает зависимости при первой сборке. ZXing Core 3.5.3 включён в архив с лицензией Apache-2.0. Для установленного приложения интернет не требуется.
+## Installation
 
-```sh
-./gradlew testReleaseUnitTest assembleRelease
-```
+Download the APK from Releases and open it on your Android device. Only allow installation from a trusted source. APK signatures and device compatibility have not been independently verified.
 
-В Windows запустите `gradlew.bat testReleaseUnitTest assembleRelease`. Неподписанный APK появится в `app/build/outputs/apk/release/`. Для собственного релиза используйте пункт Android Studio «Generate Signed Bundle / APK». Ключ подписи поставляемого APK в проект не входит. Для обновления необходим исходный сертификат подписи.
+## Build from source
 
-## Архитектура
+Open the project in Android Studio with the appropriate Android SDK and JDK, or run `./gradlew assembleDebug` from the project root if the Gradle wrapper is available.
 
-- `Otp.kt` реализует разбор Base32, URI и TOTP по RFC 6238.
-- `Storage.kt` использует Room, AES-GCM и Android Keystore. Для каждой шифруемой записи используется новый IV. В AAD связаны идентификатор записи, алгоритм и период.
-- `Backup.kt` описывает формат версии 1. Заголовок содержит версию, параметры PBKDF2-HMAC-SHA-256, соль и nonce. Заголовок аутентифицируется AES-GCM вместе с данными. Формат ограничивает входной файл 4 МиБ и 2 000 постоянных аккаунтов.
-- `AccountsModel.kt` хранит временные аккаунты в ViewModel текущей Activity. Временные ключи и черновики не участвуют в восстановлении состояния процесса.
-- `Screen.kt`, `Glass.kt`, `Lens.java` и соседние классы реализуют интерфейс, отклик в стиле Luma и сканирование QR. Релиз включает FLAG_SECURE и скрывает содержимое в системном предпросмотре.
+See [original project documentation](docs/README-original.md).
 
-Для тестов используются публичные векторы RFC и искусственные записи. Они не добавляются при установке и не включаются в релизный APK.
+## Version history
 
-## Изменения версии 1.2
+Historical source snapshots are available through Git tags. See [Releases](https://github.com/mikhailkamado-alt/Luma2FA/releases) for archived APKs.
 
-- Единая палитра AMOLED/Luma Glass, обновлённые панели, состояния кнопок, карточки, поля ввода и индикатор времени; сохранены действующие экраны и их композиция.
-- Новая иконка приложения и логотип: щит, замок и звезда Luma, Adaptive Icon и monochrome.
-- Единый таймер: до 20 обновлений рисования в секунду при активных анимациях; около границы секунды обновляется без ожидания следующего обычного тика. Отсутствие фонового таймера и перерасчёта HMAC на каждом кадре.
-- При копировании проверяется актуальность периода кода и состояние Activity, добавлена тактильная отдача с учётом системных настроек.
-- Усилены исключения для системного копирования данных; сохранены исходные алгоритмы, формат Room, идентификатор ключа Keystore и формат зашифрованного файла.
-- Поддержка та же: TOTP только с шестью цифрами. HOTP и биометрия отсутствовали в 1.1 и не добавлялись.
-- Перед обновлением сохраните зашифрованный экспорт постоянных аккаунтов и убедитесь, что знаете пароль; не удаляйте установленное приложение без восстановления доступа.
+## Luma collection
 
-## Изменения 1.2.1
-
-- Оформление Luma Glass перенесено из LumaText 1.2.1: точные три градиента и контуры, двухцветное название, тактильный отклик, 95/175 мс при нажатии и 220 мс при появлении иллюстрации.
-- Новая иконка с одним чёрным контуром щита без замка, адаптивная и монохромная версии; на обложке внутри приложения сохранён замок.
-- Большая обложка отображается только при пустом списке и наличии свободного места. Алгоритмы, хранилище, форматы и разрешения не менялись.
-
-## Изменения 1.2.2
-
-- Контекстное меню карточки (три точки) и подтверждение удаления оформлены в Luma Glass: градиенты, контур, скругления, иконки, реакции на касание. Действия и подтверждение удаления сохранены; popup явно использует SecureOn.
-
-## Изменения 1.2.3
-
-- Иконка и экран запуска используют присланное пользователем изображение металлического щита без замка. Исходная графика не перерисовывалась; только масштабирование и паддинг для безопасной зоны Adaptive Icon. Обновлена монохромная версия для Android 13+. Интерфейс и функциональность 1.2.2 сохранены.
+- [LumaQR](https://github.com/mikhailkamado-alt/LumaQR)
+- [LumaText](https://github.com/mikhailkamado-alt/LumaText)
+- [LumaDeadlines](https://github.com/mikhailkamado-alt/LumaDeadlines)
+- [Luma2FA](https://github.com/mikhailkamado-alt/Luma2FA)
