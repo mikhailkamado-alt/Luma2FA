@@ -1,57 +1,58 @@
-<p align="center"><img src="docs/assets/icon.png" width="112" alt="Luma2FA icon"></p>
+<p align="center"><img src="docs/assets/icon.png" width="112" alt="Иконка Luma2FA"></p>
 <h1 align="center">Luma2FA</h1>
-<p align="center">Two-factor authentication code generator · Luma Glass · Android</p>
-<p align="center"><a href="https://github.com/mikhailkamado-alt/Luma2FA/releases/tag/v1.2.3">Download APK · v1.2.3</a> · <a href="https://github.com/mikhailkamado-alt/Luma2FA/releases">All releases</a></p>
+<p align="center">Генератор кодов двухфакторной аутентификации · Luma Glass · Android</p>
+<p align="center"><a href="https://github.com/mikhailkamado-alt/Luma2FA/releases/tag/v1.2.3">Скачать APK · v1.2.3</a> · <a href="https://github.com/mikhailkamado-alt/Luma2FA/releases">Все версии</a></p>
 
-<p align="center"><a href="docs/images/Luma2FA.jpg"><img src="docs/images/Luma2FA.jpg" width="420" alt="Luma2FA — empty account list"></a></p>
+<p align="center"><a href="docs/images/Luma2FA.jpg"><img src="docs/images/Luma2FA.jpg" width="420" alt="Главный экран Luma2FA"></a></p>
 
-## Features
+## Возможности
 
-- Generate six-digit authentication codes
-- Manage permanent and temporary entries
-- Import and export accounts
+- Шестизначные одноразовые коды
+- Постоянные и временные записи
+- Импорт и экспорт аккаунтов
 
 <details>
-<summary>Archived screenshots · v1.1</summary>
+<summary>Архивные скриншоты · v1.1</summary>
 
-Archived screenshots in Russian. The current interface may differ.
+Архивные скриншоты in Russian. The current interface may differ.
 
 <p align="center">
-  <a href="docs/images/screens/fa11-main.webp"><img src="docs/images/screens/fa11-main.webp" width="240" alt="Luma2FA main"></a>
-  <a href="docs/images/screens/fa11-temp.webp"><img src="docs/images/screens/fa11-temp.webp" width="240" alt="Luma2FA temp"></a>
-  <a href="docs/images/screens/fa11-backup.webp"><img src="docs/images/screens/fa11-backup.webp" width="240" alt="Luma2FA backup"></a>
+  <a href="docs/images/screens/fa11-main.webp"><img src="docs/images/screens/fa11-main.webp" width="240" alt="Главный экран в Luma2FA"></a>
+  <a href="docs/images/screens/fa11-temp.webp"><img src="docs/images/screens/fa11-temp.webp" width="240" alt="Временные аккаунты в Luma2FA"></a>
+  <a href="docs/images/screens/fa11-backup.webp"><img src="docs/images/screens/fa11-backup.webp" width="240" alt="Резервная копия в Luma2FA"></a>
 </p>
 
 </details>
 
-## Design
+## Оформление
 
-AMOLED black, minimal controls and the Luma Glass visual style.
+Чёрный AMOLED-фон, минималистичный интерфейс и фирменный стиль Luma Glass.
 
-## Installation
+## Установка
 
-Download the APK from Releases and open it on your Android device. Only allow installation from a trusted source. Check the [SHA-256 hashes](SHA256SUMS), [signing certificates](SIGNING.md) and [update compatibility](COMPATIBILITY.md) before installing.
+Скачайте APK из раздела релизов и откройте его на Android. Разрешайте установку только из доверенных источников.
 
-## Build from source
+Во всех проверенных локальных версиях используется одинаковый сертификат подписи.
 
-Open the project in Android Studio with the appropriate Android SDK and JDK, or run `./gradlew assembleDebug` from the project root.
+Подписи архивных APK проверены с помощью `apksigner`. Суммы SHA-256 в GitHub Releases совпадают с локальными копиями. Работа на устройствах отдельно не проверялась.
 
-See [original project documentation](docs/README-original.md).
+- [Контрольные суммы SHA-256](SHA256SUMS)
+- [Цифровые подписи APK](SIGNING.md)
+- [Совместимость обновлений](COMPATIBILITY.md)
 
-## Version history
+## Сборка из исходного кода
 
-Historical source snapshots are available through Git tags. See [Releases](https://github.com/mikhailkamado-alt/Luma2FA/releases) for archived APKs.
+Откройте проект в Android Studio с подходящими Android SDK и JDK. Для отладочной сборки выполните `./gradlew assembleDebug` в корне проекта.
 
-## Luma collection
+[Исходная документация проекта](docs/README-original.md)
+
+## История версий
+
+Исходники исторических версий доступны по тегам Git, а APK — в [разделе релизов](https://github.com/mikhailkamado-alt/Luma2FA/releases).
+
+## Коллекция Luma
 
 - [LumaQR](https://github.com/mikhailkamado-alt/LumaQR)
 - [LumaText](https://github.com/mikhailkamado-alt/LumaText)
 - [LumaDeadlines](https://github.com/mikhailkamado-alt/LumaDeadlines)
 - [Luma2FA](https://github.com/mikhailkamado-alt/Luma2FA)
-
-
-## Проверка APK и совместимость
-
-- [Контрольные суммы SHA-256](SHA256SUMS)
-- [Цифровые подписи APK](SIGNING.md)
-- [Совместимость обновлений](COMPATIBILITY.md)
