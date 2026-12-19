@@ -3,13 +3,16 @@
 <p align="center">Two-factor authentication code generator · Luma Glass · Android</p>
 <p align="center"><a href="https://github.com/mikhailkamado-alt/Luma2FA/releases/tag/v1.2.3">Download APK · v1.2.3</a> · <a href="https://github.com/mikhailkamado-alt/Luma2FA/releases">All releases</a></p>
 
+<p align="center"><a href="docs/images/Luma2FA.jpg"><img src="docs/images/Luma2FA.jpg" width="420" alt="Luma2FA — empty account list"></a></p>
+
 ## Features
 
 - Generate six-digit authentication codes
 - Manage permanent and temporary entries
 - Import and export accounts
 
-## Screenshots · v1.1
+<details>
+<summary>Archived screenshots · v1.1</summary>
 
 Archived screenshots in Russian. The current interface may differ.
 
@@ -18,6 +21,8 @@ Archived screenshots in Russian. The current interface may differ.
   <a href="docs/images/screens/fa11-temp.webp"><img src="docs/images/screens/fa11-temp.webp" width="240" alt="Luma2FA temp"></a>
   <a href="docs/images/screens/fa11-backup.webp"><img src="docs/images/screens/fa11-backup.webp" width="240" alt="Luma2FA backup"></a>
 </p>
+
+</details>
 
 ## Design
 
