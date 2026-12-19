@@ -33,3 +33,10 @@ Historical source snapshots are available through Git tags. See [Releases](https
 - [LumaText](https://github.com/mikhailkamado-alt/LumaText)
 - [LumaDeadlines](https://github.com/mikhailkamado-alt/LumaDeadlines)
 - [Luma2FA](https://github.com/mikhailkamado-alt/Luma2FA)
+
+
+## Проверка APK и совместимость
+
+- [Контрольные суммы SHA-256](SHA256SUMS)
+- [Цифровые подписи APK](SIGNING.md)
+- [Совместимость обновлений](COMPATIBILITY.md)
