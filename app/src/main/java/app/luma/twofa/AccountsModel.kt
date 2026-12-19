@@ -8,7 +8,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.*
 import javax.crypto.AEADBadTagException
 
-internal enum class Panel { NONE, ADD, CAMERA, FORM, EXPORT, IMPORT, PREVIEW }
+internal enum class Panel { NONE, ADD, CAMERA, FORM, BACKUP, EXPORT, EXPORT_PROGRESS, IMPORT, PREVIEW }
 internal class Draft(val temporary: Boolean, val qr: Account? = null, val original: Account? = null) {
     var name by mutableStateOf(qr?.name ?: original?.name.orEmpty())
     var label by mutableStateOf(qr?.label ?: original?.label.orEmpty())
@@ -44,6 +44,8 @@ internal class AccountsModel(private val app: Application) : AndroidViewModel(ap
     var pendingCamera: Boolean? = null
     var pendingImage: Boolean? = null
     private var targetTemporary = false
+    var pickingImport by mutableStateOf(false)
+        private set
     private var importUri: Uri? = null
     private var exportPassword: CharArray? = null
     var preview by mutableStateOf<ImportPreview?>(null)
@@ -67,8 +69,10 @@ internal class AccountsModel(private val app: Application) : AndroidViewModel(ap
             } catch (e: Exception) {
                 error(e)
                 if (failure.isNotBlank()) {
-                    if (panel in listOf(Panel.FORM, Panel.EXPORT, Panel.IMPORT, Panel.PREVIEW)) message = failure
-                    else tell(failure)
+                    when (panel) {
+                        Panel.FORM, Panel.BACKUP, Panel.EXPORT, Panel.EXPORT_PROGRESS, Panel.IMPORT, Panel.PREVIEW -> message = failure
+                        else -> tell(failure)
+                    }
                 }
             } finally { busy = false }
         }
@@ -193,6 +197,16 @@ internal class AccountsModel(private val app: Application) : AndroidViewModel(ap
         })
     }
 
+    fun showBackup() {
+        if (busy) return
+        resetPanel(Panel.BACKUP)
+    }
+
+    fun pickerFailed() {
+        pickingImport = false
+        message = "На устройстве недоступен выбор файлов"
+    }
+
     fun beginExport() {
         if (loaded && permanent.isNotEmpty() && !busy) {
             panel = Panel.EXPORT
@@ -201,6 +215,7 @@ internal class AccountsModel(private val app: Application) : AndroidViewModel(ap
     }
 
     fun prepareExport(password: String, confirm: String): Boolean {
+        if (busy || panel != Panel.EXPORT) return false
         if (password.length !in 8..256) {
             message = "Пароль должен содержать от 8 до 256 символов"
             return false
@@ -211,24 +226,40 @@ internal class AccountsModel(private val app: Application) : AndroidViewModel(ap
         }
         exportPassword?.fill('\u0000')
         exportPassword = password.toCharArray()
-        resetPanel()
+        resetPanel(Panel.EXPORT_PROGRESS)
         return true
     }
 
     fun finishExport(uri: Uri?) {
         val password = exportPassword ?: return
         exportPassword = null
-        if (uri == null) { password.fill('\u0000'); return }
+        if (uri == null) {
+            password.fill('\u0000')
+            resetPanel(Panel.BACKUP)
+            return
+        }
         val accounts = permanent
         work("Не удалось экспортировать файл. Проверьте доступ и свободное место.", {
             try {
                 val out = app.contentResolver.openOutputStream(uri, "wt") ?: error("File unavailable")
                 out.use { Backup.write(it, accounts, password) }
             } finally { password.fill('\u0000') }
-        }, { tell("Резервная копия сохранена") })
+        }, {
+            resetPanel()
+            tell("Резервная копия сохранена")
+        })
+    }
+
+    fun prepareImport(): Boolean {
+        if (!loaded || busy || pickingImport || panel != Panel.BACKUP) return false
+        pickingImport = true
+        message = ""
+        return true
     }
 
     fun openImport(uri: Uri?) {
+        if (!pickingImport) return
+        pickingImport = false
         if (uri == null || !loaded || busy) return
         importUri = uri
         panel = Panel.IMPORT
@@ -284,13 +315,14 @@ internal class AccountsModel(private val app: Application) : AndroidViewModel(ap
         if (!busy) resetPanel()
     }
 
-    private fun resetPanel() {
+    private fun resetPanel(next: Panel = Panel.NONE) {
         draft?.forget()
         draft = null
         preview?.additions?.forEach { it.key.fill(0) }
         preview = null
         importUri = null
-        panel = Panel.NONE
+        pickingImport = false
+        panel = next
         message = ""
     }
 

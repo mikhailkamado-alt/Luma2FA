@@ -47,6 +47,7 @@ private val faintEdge = Brush.verticalGradient(
     0f to Color(0x55FFFFFF), .32f to Color(0x24FFFFFF),
     .8f to Color(0x2AFFFFFF), 1f to Color(0x40FFFFFF)
 )
+private val pressLight = Brush.verticalGradient(listOf(Color(0x24FFFFFF), Color(0x08FFFFFF)))
 private val brightEdge = Brush.verticalGradient(
     0f to Color(0xB0FFFFFF), .24f to Color(0x47FFFFFF),
     .82f to Color(0x3DFFFFFF), 1f to Color(0x71FFFFFF)
@@ -82,7 +83,7 @@ internal fun Modifier.glass(style: Glass, radius: Dp, topOnly: Boolean = false):
 }
 
 /**
- * LumaText Glass.touch: .976 scale, 95/175 ms, (.18,.76,.19,1).
+ * Begin feedback at pointer down while Compose owns the actual click.
  * Observe down in the initial pass for instant feedback inside scroll containers.
  * Click, cancellation, focus and accessibility still belong to Compose.
  */
@@ -100,7 +101,7 @@ internal fun Modifier.lumaAction(
     var touching by remember { mutableStateOf(false) }
     val down = enabled && (touching || pressed)
     val amount = animateFloatAsState(
-        if (down) 1f else 0f, tween(if (down) 95 else 175, easing = LumaCurve), label = "press"
+        if (down) 1f else 0f, tween(if (down) 90 else 180, easing = LumaCurve), label = "press"
     )
     val tap = if (selectedTab != null) {
         Modifier.selectable(selectedTab, source, null, enabled, Role.Tab, onClick)
@@ -109,7 +110,7 @@ internal fun Modifier.lumaAction(
     }
     return this
         .graphicsLayer {
-            val scale = 1f - .024f * amount.value
+            val scale = 1f - .025f * amount.value
             scaleX = scale
             scaleY = scale
             alpha = if (enabled) 1f else .65f
@@ -119,7 +120,7 @@ internal fun Modifier.lumaAction(
         .drawWithContent {
             drawContent()
             val strength = amount.value
-            if (strength > 0) drawRect(Color.White, alpha = .115f * strength)
+            if (strength > 0) drawRect(pressLight, alpha = strength)
         }
         .pointerInput(enabled) {
             if (enabled) awaitEachGesture {

@@ -26,15 +26,19 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontFamily
@@ -57,6 +61,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.coroutineContext
 
 private fun nowSeconds() = Math.floorDiv(System.currentTimeMillis(), 1000L)
 
@@ -66,7 +71,6 @@ internal fun AccountsScreen(model: AccountsModel, finish: () -> Unit) {
     val owner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
-    var menu by remember { mutableStateOf(false) }
     var deletion by remember { mutableStateOf<Pair<Account, Boolean>?>(null) }
 
     val photo = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -88,23 +92,10 @@ internal fun AccountsScreen(model: AccountsModel, finish: () -> Unit) {
     BackHandler {
         if (model.panel != Panel.NONE) model.dismiss() else if (!model.busy) finish()
     }
-    if (model.panel == Panel.CAMERA) {
-        Camera(model, model::dismiss)
-        return
-    }
     LaunchedEffect(model.notice?.first) {
         model.notice?.second?.let {
             snackbar.currentSnackbarData?.dismiss()
             snackbar.showSnackbar(it, duration = SnackbarDuration.Short)
-        }
-    }
-    val seconds = produceState(nowSeconds(), owner) {
-        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            while (true) {
-                val millis = System.currentTimeMillis()
-                value = Math.floorDiv(millis, 1000L)
-                delay(1000L - Math.floorMod(millis, 1000L))
-            }
         }
     }
     val isTemp = model.temporaryTab
@@ -114,36 +105,27 @@ internal fun AccountsScreen(model: AccountsModel, finish: () -> Unit) {
         list.filter { it.name.contains(query, ignoreCase = true) || it.label.contains(query, ignoreCase = true) }
             .sortedByDescending { it.pinned }
     }
+    val clock = rememberOtpClock(owner.lifecycle, visible.isNotEmpty(), model.panel == Panel.NONE)
     fun copy(account: Account) {
+        val interval = counter(nowSeconds(), account.period)
         scope.launch {
-            val value = withContext(Dispatchers.Default) { otp(account, counter(nowSeconds(), account.period)) }
+            val value = withContext(Dispatchers.Default) { otp(account, interval) }
             val clip = ClipData.newPlainText("Код подтверждения", value)
             clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
             context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
             model.tell("Код скопирован")
         }
     }
-    Box(Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(WindowInsets.safeDrawing)) {
+    if (model.panel == Panel.CAMERA) {
+        Camera(model, model::dismiss)
+    } else Box(Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(WindowInsets.safeDrawing)) {
         Box(Modifier.align(Alignment.TopCenter).widthIn(max = 610.dp).fillMaxSize()) {
             Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 11.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Text("Luma2FA", Modifier.weight(1f).semantics { heading() }, color = Bright,
                         fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold)
-                    Box {
-                        IconAction("Меню", glyph = Glyph.MORE) { menu = true }
-                        DropdownMenu(menu, { menu = false }) {
-                            DropdownMenuItem(text = { Text("Импорт") }, enabled = model.loaded && !model.busy,
-                                onClick = {
-                                    menu = false
-                                    if (runCatching { backupIn.launch(arrayOf("*/*")) }.isFailure)
-                                        model.tell("На устройстве недоступен выбор файлов")
-                                })
-                            DropdownMenuItem(text = { Text("Экспорт") },
-                                enabled = model.loaded && model.permanent.isNotEmpty() && !model.busy,
-                                onClick = { menu = false; model.beginExport() })
-                        }
-                    }
+                    IconAction("Меню", glyph = Glyph.MORE, enabled = !model.busy, click = model::showBackup)
                 }
                 Tabs(isTemp) { model.temporaryTab = it }
                 Spacer(Modifier.height(14.dp))
@@ -170,7 +152,7 @@ internal fun AccountsScreen(model: AccountsModel, finish: () -> Unit) {
                         LazyColumn(contentPadding = PaddingValues(bottom = 110.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             items(visible, key = { it.id }, contentType = { "account" }) { account ->
-                                Card(account, seconds, isTemp, { copy(account) },
+                                Card(account, clock, isTemp, { copy(account) },
                                     { model.edit(account, isTemp) }, { model.pin(account) },
                                     { deletion = account to isTemp })
                             }
@@ -212,57 +194,92 @@ internal fun AccountsScreen(model: AccountsModel, finish: () -> Unit) {
             dismissButton = { TextButton({ deletion = null }) { Text("Отмена") } })
     }
 
-    when (model.panel) {
-        Panel.NONE -> Unit
-        Panel.ADD -> SecureSheet("Добавить аккаунт", model.busy, model::dismiss) {
-            Text(if (model.source()) "Во временные" else "В постоянные", color = Quiet, fontSize = 14.sp)
-            ActionRow("Сканировать QR", R.drawable.ic_camera, !model.busy) {
-                val target = model.source()
-                if (context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
-                    model.camera(target)
-                else {
-                    model.pendingCamera = target
-                    permission.launch(Manifest.permission.CAMERA)
+    val requested = model.panel.takeUnless { it == Panel.NONE || it == Panel.CAMERA }
+    SecureSheet(requested, model.busy, model::dismiss) { shown, closing ->
+        // The outgoing sheet stays on screen until it has fully slid away.
+        val controls = !model.busy && !closing
+        val form = remember(shown) { model.draft }
+        val count = remember(shown) { model.preview?.additions?.size ?: 0 }
+        val duplicates = remember(shown) { model.preview?.duplicates ?: 0 }
+        when (shown) {
+            Panel.ADD -> {
+                SheetTitle("Добавить аккаунт")
+                Text(if (model.source()) "Во временные" else "В постоянные", color = Quiet, fontSize = 14.sp)
+                ActionRow("Сканировать QR", R.drawable.ic_camera, controls) {
+                    val target = model.source()
+                    if (context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
+                        model.camera(target)
+                    else {
+                        model.pendingCamera = target
+                        permission.launch(Manifest.permission.CAMERA)
+                    }
                 }
-            }
-            ActionRow("QR из галереи", R.drawable.ic_image, !model.busy) {
-                model.pendingImage = model.source()
-                model.dismiss()
-                if (runCatching { photo.launch("image/*") }.isFailure) {
-                    model.pendingImage = null
-                    model.tell("Галерея недоступна на этом устройстве")
+                ActionRow("QR из галереи", R.drawable.ic_image, controls) {
+                    model.pendingImage = model.source()
+                    model.dismiss()
+                    if (runCatching { photo.launch("image/*") }.isFailure) {
+                        model.pendingImage = null
+                        model.tell("Галерея недоступна на этом устройстве")
+                    }
                 }
+                ActionRow("Ввести ключ", R.drawable.ic_shield, controls, click = model::manual)
+                CancelButton(controls, model::dismiss)
             }
-            ActionRow("Ввести ключ", R.drawable.ic_shield, !model.busy, model::manual)
-            GlassButton("Отмена", model::dismiss, Modifier.fillMaxWidth().padding(top = 12.dp), enabled = !model.busy)
-        }
-        Panel.CAMERA -> Unit
-        Panel.FORM -> model.draft?.let { form -> key(form) { AccountForm(model, form) } }
-        Panel.EXPORT -> PasswordForm(model, true) { password, confirm ->
-            if (model.prepareExport(password, confirm)) {
-                if (runCatching { backupOut.launch("Luma2FA.luma2fa") }.isFailure) {
-                    model.finishExport(null)
-                    model.tell("Не удалось открыть выбор файла")
+            Panel.FORM -> form?.let { AccountForm(model, it, controls) }
+            Panel.BACKUP -> {
+                SheetTitle("Резервная копия")
+                val canExport = model.loaded && model.permanent.isNotEmpty()
+                ActionRow("Экспорт", R.drawable.ic_export, controls && canExport && !model.pickingImport, subtitle = when {
+                    model.failed -> "Хранилище недоступно"
+                    !model.loaded -> "Открываем хранилище…"
+                    !canExport -> "Нет аккаунтов для экспорта"
+                    else -> "Сохранить постоянные аккаунты в файл"
+                }, styled = true, click = model::beginExport)
+                ActionRow("Импорт", R.drawable.ic_import, controls && model.loaded && !model.pickingImport,
+                    subtitle = "Восстановить аккаунты из файла", styled = true) {
+                    if (model.prepareImport() &&
+                        runCatching { backupIn.launch(arrayOf("*/*")) }.isFailure) model.pickerFailed()
                 }
-            }
-        }
-        Panel.IMPORT -> PasswordForm(model, false) { password, _ -> model.readImport(password) }
-        Panel.PREVIEW -> SecureSheet("Импорт аккаунтов", model.busy, model::dismiss) {
-            val preview = model.preview
-            if (preview != null) {
-                Text("Добавить · ${preview.additions.size}", color = Bright)
-                Text("Уже есть в списке или повторяются в файле · ${preview.duplicates}", color = Quiet)
                 InlineMessage(model.message)
-                GlassButton(if (preview.additions.isEmpty()) "Готово" else "Добавить аккаунты",
-                    model::confirmImport, Modifier.fillMaxWidth(), Glass.SILVER, !model.busy)
+                CancelButton(controls, model::dismiss)
             }
+            Panel.EXPORT -> PasswordForm(model, true, controls) { password, confirm ->
+                if (model.prepareExport(password, confirm)) {
+                    if (runCatching { backupOut.launch("Luma2FA.luma2fa") }.isFailure) {
+                        model.finishExport(null)
+                        model.pickerFailed()
+                    }
+                }
+            }
+            Panel.EXPORT_PROGRESS -> {
+                SheetTitle("Экспорт аккаунтов")
+                if (model.busy) OperationStatus("Шифруем копию…")
+                else if (model.message.isBlank()) Text("Выберите, куда сохранить файл", color = Quiet)
+                InlineMessage(model.message)
+                if (model.message.isNotBlank()) CancelButton(controls, model::showBackup)
+            }
+            Panel.IMPORT -> PasswordForm(model, false, controls) { password, _ -> model.readImport(password) }
+            Panel.PREVIEW -> {
+                SheetTitle("Импорт аккаунтов")
+                Column(Modifier.fillMaxWidth().glass(Glass.CARD, 17.dp).padding(15.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text("Добавить · $count", color = Bright, fontWeight = FontWeight.SemiBold)
+                    Text("Уже есть в списке или повторяются в файле · $duplicates", color = Quiet)
+                }
+                if (model.busy) OperationStatus("Сохраняем аккаунты…")
+                InlineMessage(model.message)
+                GlassButton(if (count == 0) "Готово" else "Добавить аккаунты",
+                    model::confirmImport, Modifier.fillMaxWidth(), Glass.SILVER, controls)
+                if (count > 0) CancelButton(controls, model::dismiss)
+            }
+            Panel.NONE, Panel.CAMERA -> Unit
         }
     }
 }
 
 @Composable
 private fun Tabs(temporary: Boolean, change: (Boolean) -> Unit) {
-    val x by animateFloatAsState(if (temporary) 1f else 0f, tween(175, easing = LumaCurve), label = "tab")
+    val x by animateFloatAsState(if (temporary) 1f else 0f, tween(200, easing = LumaCurve), label = "tab")
     Box(Modifier.fillMaxWidth().glass(Glass.TRACK, 26.dp)) {
         Box(Modifier.matchParentSize().padding(1.dp)) {
             Box(Modifier.fillMaxHeight().fillMaxWidth(.5f)
@@ -273,8 +290,8 @@ private fun Tabs(temporary: Boolean, change: (Boolean) -> Unit) {
                 Box(Modifier.weight(1f).lumaAction({ change(tab) }, 25.dp, selectedTab = tab == temporary)
                     .heightIn(min = 48.dp).padding(horizontal = 4.dp, vertical = 9.dp),
                     contentAlignment = Alignment.Center) {
-                    Text(text, color = Bright, fontSize = 14.sp, textAlign = TextAlign.Center,
-                        fontWeight = if (tab == temporary) FontWeight.SemiBold else FontWeight.Normal)
+                    Text(text, color = lerp(Quiet, Bright, if (tab) x else 1f - x), fontSize = 14.sp,
+                        textAlign = TextAlign.Center, fontWeight = FontWeight.Medium)
                 }
             }
         }
@@ -282,7 +299,7 @@ private fun Tabs(temporary: Boolean, change: (Boolean) -> Unit) {
 }
 
 @Composable
-private fun Card(account: Account, clock: State<Long>, temporary: Boolean, copy: () -> Unit,
+private fun Card(account: Account, clock: OtpClock, temporary: Boolean, copy: () -> Unit,
                  edit: () -> Unit, pin: () -> Unit, remove: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val big = LocalDensity.current.fontScale > 1.25f || LocalConfiguration.current.screenWidthDp < 345
@@ -310,13 +327,13 @@ private fun Card(account: Account, clock: State<Long>, temporary: Boolean, copy:
         }
         if (big) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Code(account, clock, Modifier.weight(1f), 27)
+                Code(account, clock.seconds, Modifier.weight(1f), 27)
                 IconAction("Копировать код", icon = R.drawable.ic_copy, click = copy)
             }
             Countdown(account.period, clock, Modifier.padding(top = 3.dp))
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Code(account, clock, Modifier.weight(1f), 30)
+                Code(account, clock.seconds, Modifier.weight(1f), 30)
                 IconAction("Копировать код", icon = R.drawable.ic_copy, click = copy)
                 Box(Modifier.height(27.dp).width(1.dp).background(Color(0xff55555a)))
                 Countdown(account.period, clock, Modifier.padding(start = 11.dp, end = 6.dp))
@@ -327,29 +344,60 @@ private fun Card(account: Account, clock: State<Long>, temporary: Boolean, copy:
 
 @Composable
 private fun Code(account: Account, clock: State<Long>, modifier: Modifier, font: Int) {
-    val time by remember(account, clock) { derivedStateOf { counter(clock.value, account.period) } }
-    val result by produceState<Pair<Long, String>?>(null, account, time) {
-        value = time to withContext(Dispatchers.Default) { otp(account, time) }
+    val current by remember(account, clock) { derivedStateOf { counter(clock.value, account.period) } }
+    val interval = current
+    val result by produceState<Pair<Long, String>?>(null, account, interval) {
+        value = interval to withContext(Dispatchers.Default) { otp(account, interval) }
     }
-    val value = result?.takeIf { it.first == time }?.second
+    val value = result?.takeIf { it.first == interval }?.second
     Text(value?.let { it.take(3) + " " + it.takeLast(3) } ?: "··· ···", modifier = modifier,
         color = Bright, fontFamily = FontFamily.Monospace, fontSize = font.sp, maxLines = 1,
         lineHeight = (font + 7).sp, overflow = TextOverflow.Ellipsis,
         fontWeight = FontWeight.Medium, letterSpacing = .5.sp)
 }
 
+private class OtpClock {
+    val seconds = mutableLongStateOf(nowSeconds())
+    val frameMillis = mutableLongStateOf(System.currentTimeMillis())
+}
+
 @Composable
-private fun Countdown(period: Int, clock: State<Long>, modifier: Modifier) {
-    val left = remaining(clock.value, period)
+private fun rememberOtpClock(lifecycle: Lifecycle, hasAccounts: Boolean, smooth: Boolean): OtpClock {
+    val clock = remember { OtpClock() }
+    LaunchedEffect(lifecycle, hasAccounts, smooth) {
+        if (!hasAccounts) return@LaunchedEffect
+        val duration = coroutineContext[MotionDurationScale]
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                val millis = System.currentTimeMillis()
+                clock.seconds.longValue = Math.floorDiv(millis, 1000L)
+                clock.frameMillis.longValue = millis
+                // The countdown tracks wall time. The animation setting only controls interpolation.
+                if (smooth && duration?.scaleFactor != 0f) withFrameNanos { }
+                else delay(1000L - Math.floorMod(millis, 1000L))
+            }
+        }
+    }
+    return clock
+}
+
+@Composable
+private fun Countdown(period: Int, clock: OtpClock, modifier: Modifier) {
+    val left = remaining(clock.seconds.longValue, period)
     val color = if (left <= 5) Color(0xffffb44d) else Amber.copy(alpha = .80f)
+    val numberWidth = with(LocalDensity.current) { (period.toString().length * 8).sp.toDp() }
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Canvas(Modifier.size(20.dp)) {
             val stroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
+            val duration = period * 1000L
+            val fraction = (duration - Math.floorMod(clock.frameMillis.longValue, duration)).toFloat() / duration
             drawCircle(Color(0xff3d3c3a), style = stroke)
-            drawArc(color, -90f, 360f * left / period, false, style = stroke)
+            drawArc(color, -90f, 360f * fraction, false, style = stroke)
         }
         Spacer(Modifier.width(7.dp))
-        Text("$left с", color = color, fontSize = 13.sp, softWrap = false)
+        Text(left.toString(), modifier = Modifier.widthIn(min = numberWidth), color = color, fontSize = 13.sp,
+            fontFamily = FontFamily.Monospace, textAlign = TextAlign.End, softWrap = false)
+        Text(" с", color = color, fontSize = 13.sp, softWrap = false)
     }
 }
 
@@ -359,8 +407,8 @@ internal fun LineIcon(id: Int, modifier: Modifier, color: Color = Bright) {
 }
 
 @Composable
-internal fun IconAction(label: String, icon: Int? = null, glyph: Glyph? = null, click: () -> Unit) {
-    Box(Modifier.size(48.dp).semantics { contentDescription = label }.lumaAction(click, radius = 23.dp),
+internal fun IconAction(label: String, icon: Int? = null, glyph: Glyph? = null, enabled: Boolean = true, click: () -> Unit) {
+    Box(Modifier.size(48.dp).semantics { contentDescription = label }.lumaAction(click, radius = 23.dp, enabled = enabled),
         contentAlignment = Alignment.Center) {
         icon?.let { LineIcon(it, Modifier.size(22.dp)) }
         glyph?.let { Symbol(it, 21.dp) }
@@ -368,74 +416,126 @@ internal fun IconAction(label: String, icon: Int? = null, glyph: Glyph? = null, 
 }
 
 @Composable
-private fun ActionRow(label: String, icon: Int, enabled: Boolean, click: () -> Unit) {
-    Row(Modifier.fillMaxWidth().lumaAction(click, enabled = enabled).heightIn(min = 54.dp)
-        .padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun ActionRow(label: String, icon: Int, enabled: Boolean, subtitle: String? = null,
+                      styled: Boolean = false, click: () -> Unit) {
+    Row(Modifier.fillMaxWidth().lumaAction(click, style = if (styled) Glass.CARD else null, enabled = enabled)
+        .heightIn(min = 54.dp).padding(horizontal = if (styled) 14.dp else 8.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically) {
         LineIcon(icon, Modifier.size(23.dp))
-        Spacer(Modifier.width(15.dp))
-        Text(label, color = Bright, fontSize = 16.sp, modifier = Modifier.weight(1f))
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(label, color = Bright, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            subtitle?.let { Text(it, color = Quiet, fontSize = 13.sp, lineHeight = 18.sp) }
+        }
+        Spacer(Modifier.width(8.dp))
         Symbol(Glyph.ARROW, 17.dp, Quiet)
     }
-    HorizontalDivider(color = Color(0x33ffffff))
+    if (!styled) HorizontalDivider(color = Color(0x33ffffff))
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SecureSheet(title: String, busy: Boolean, dismiss: () -> Unit, body: @Composable ColumnScope.() -> Unit) {
-    val currentBusy by rememberUpdatedState(busy)
+private fun SecureSheet(requested: Panel?, busy: Boolean, dismiss: () -> Unit,
+                        body: @Composable ColumnScope.(Panel, Boolean) -> Unit) {
+    var shown by remember { mutableStateOf(requested) }
+    val canHide by rememberUpdatedState(!busy || requested == null)
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true,
-        confirmValueChange = { it != SheetValue.Hidden || !currentBusy })
+        confirmValueChange = { it != SheetValue.Hidden || canHide })
+    LaunchedEffect(requested) {
+        if (requested == null) {
+            if (shown != null) {
+                focus.clearFocus()
+                keyboard?.hide()
+                sheet.hide()
+                shown = null
+            }
+        } else {
+            if (shown != requested && shown != null) {
+                focus.clearFocus()
+                keyboard?.hide()
+                if (sheet.targetValue == SheetValue.Hidden) sheet.show()
+            }
+            shown = requested
+        }
+    }
+    val current = shown ?: return
     val config = LocalConfiguration.current
     val night = remember(config) { Configuration(config).apply {
         uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_YES
     } }
     CompositionLocalProvider(LocalConfiguration provides night) {
-        ModalBottomSheet(onDismissRequest = dismiss, sheetState = sheet, dragHandle = null,
+        ModalBottomSheet(onDismissRequest = { if (requested == current) dismiss() },
+            sheetState = sheet, dragHandle = null,
             containerColor = Color.Transparent, contentColor = Bright, scrimColor = Color.Black.copy(alpha = .64f),
             tonalElevation = 0.dp, shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp),
-            properties = ModalBottomSheetProperties(securePolicy = SecureFlagPolicy.SecureOn),
+            properties = ModalBottomSheetProperties(securePolicy = SecureFlagPolicy.SecureOn,
+                shouldDismissOnBackPress = !busy),
             contentWindowInsets = { WindowInsets.safeDrawing }) {
-            Column(Modifier.fillMaxWidth().glass(Glass.PANEL, 30.dp, topOnly = true)
-                .imePadding().verticalScroll(rememberScrollState()).padding(start = 19.dp, end = 19.dp, top = 10.dp, bottom = 21.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(Modifier.align(Alignment.CenterHorizontally).size(40.dp, 5.dp)
-                    .background(Color(0xff88888d), RoundedCornerShape(8.dp)))
-                Text(title, fontSize = 25.sp, lineHeight = 31.sp, color = Bright,
-                    fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
-                body()
+            key(current) {
+                Column(Modifier.fillMaxWidth().glass(Glass.PANEL, 30.dp, topOnly = true)
+                    .imePadding().verticalScroll(rememberScrollState()).padding(start = 19.dp, end = 19.dp, top = 10.dp, bottom = 21.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(Modifier.align(Alignment.CenterHorizontally).size(40.dp, 5.dp)
+                        .background(Color(0xff88888d), RoundedCornerShape(8.dp)))
+                    body(current, requested != current)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun AccountForm(model: AccountsModel, draft: Draft) {
-    SecureSheet(if (draft.original == null) "Добавить аккаунт" else "Переименовать", model.busy, model::dismiss) {
-        Text(if (draft.temporary) "Временный аккаунт" else "Постоянный аккаунт", color = Quiet)
-        ValueField("Название аккаунта", draft.name, 160, !model.busy) { draft.name = it }
-        ValueField("Подпись (необязательно)", draft.label, 160, !model.busy) { draft.label = it }
-        if (draft.qr == null && draft.original == null) {
-            SecretField("Секретный ключ Base32", draft.secret, 1024, !model.busy) { draft.secret = it }
-        }
-        draft.qr?.let { Text("Код из 6 цифр · ${it.algorithm.name} · ${it.period} с", color = Quiet, fontSize = 14.sp) }
-        InlineMessage(model.message)
-        GlassButton(if (model.busy) "Сохранение…" else "Сохранить",
-            model::save, Modifier.fillMaxWidth(), Glass.SILVER, !model.busy)
-    }
+private fun SheetTitle(text: String) {
+    Text(text, fontSize = 25.sp, lineHeight = 31.sp, color = Bright,
+        fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
 }
 
 @Composable
-private fun PasswordForm(model: AccountsModel, export: Boolean, submit: (String, String) -> Unit) {
+private fun CancelButton(enabled: Boolean, click: () -> Unit) {
+    GlassButton("Отмена", click, Modifier.fillMaxWidth(), enabled = enabled)
+}
+
+@Composable
+private fun OperationStatus(text: String) {
+    Text(text, color = Bright, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    LinearProgressIndicator(Modifier.fillMaxWidth(), color = Amber, trackColor = Color(0xff262627))
+}
+
+@Composable
+private fun AccountForm(model: AccountsModel, draft: Draft, enabled: Boolean) {
+    SheetTitle(if (draft.original == null) "Добавить аккаунт" else "Переименовать")
+    Text(if (draft.temporary) "Временный аккаунт" else "Постоянный аккаунт", color = Quiet)
+    ValueField("Название аккаунта", draft.name, 160, enabled) { draft.name = it }
+    ValueField("Подпись (необязательно)", draft.label, 160, enabled) { draft.label = it }
+    if (draft.qr == null && draft.original == null) {
+        SecretField("Секретный ключ Base32", draft.secret, 1024, enabled) { draft.secret = it }
+    }
+    draft.qr?.let { Text("Код из 6 цифр · ${it.algorithm.name} · ${it.period} с", color = Quiet, fontSize = 14.sp) }
+    InlineMessage(model.message)
+    GlassButton(if (model.busy) "Сохранение…" else "Сохранить",
+        model::save, Modifier.fillMaxWidth(), Glass.SILVER, enabled)
+}
+
+@Composable
+private fun PasswordForm(model: AccountsModel, export: Boolean, enabled: Boolean, submit: (String, String) -> Unit) {
     var password by remember { mutableStateOf("") }
     var confirmation by remember { mutableStateOf("") }
-    SecureSheet(if (export) "Экспорт аккаунтов" else "Пароль резервной копии", model.busy, model::dismiss) {
-        if (export) Text("Файл содержит только постоянные аккаунты. Пароль понадобится для импорта.", color = Quiet)
-        SecretField("Пароль", password, 256, !model.busy) { password = it }
-        if (export) SecretField("Повторите пароль", confirmation, 256, !model.busy) { confirmation = it }
-        InlineMessage(model.message)
-        GlassButton(if (model.busy) "Чтение файла…" else if (export) "Выбрать файл" else "Проверить файл",
-            { submit(password, confirmation) }, Modifier.fillMaxWidth(), Glass.SILVER, !model.busy)
-    }
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    SheetTitle(if (export) "Экспорт аккаунтов" else "Пароль резервной копии")
+    if (export) Text("Файл содержит только постоянные аккаунты. Пароль понадобится для импорта.", color = Quiet)
+    SecretField("Пароль", password, 256, enabled) { password = it }
+    if (export) SecretField("Повторите пароль", confirmation, 256, enabled) { confirmation = it }
+    if (model.busy) OperationStatus("Проверяем файл…")
+    InlineMessage(model.message)
+    GlassButton(if (export) "Выбрать файл" else "Проверить файл", {
+        focus.clearFocus()
+        keyboard?.hide()
+        submit(password, confirmation)
+    }, Modifier.fillMaxWidth(), Glass.SILVER, enabled)
+    CancelButton(enabled, model::showBackup)
 }
 
 @Composable
@@ -462,7 +562,7 @@ private fun SecretField(label: String, value: String, max: Int, enabled: Boolean
         label = { Text(label) }, shape = RoundedCornerShape(15.dp), colors = fieldColors(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
         visualTransformation = if (revealed) VisualTransformation.None else PasswordVisualTransformation(),
-        trailingIcon = { IconAction(if (revealed) "Скрыть" else "Показать", icon = R.drawable.ic_eye) { revealed = !revealed } })
+        trailingIcon = { IconAction(if (revealed) "Скрыть" else "Показать", icon = R.drawable.ic_eye, enabled = enabled) { revealed = !revealed } })
 }
 
 @Composable
