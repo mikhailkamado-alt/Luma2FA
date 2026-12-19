@@ -9,17 +9,27 @@
 - Manage permanent and temporary entries
 - Import and export accounts
 
+## Screenshots · v1.1
+
+Archived screenshots in Russian. The current interface may differ.
+
+<p align="center">
+  <a href="docs/images/screens/fa11-main.webp"><img src="docs/images/screens/fa11-main.webp" width="240" alt="Luma2FA main"></a>
+  <a href="docs/images/screens/fa11-temp.webp"><img src="docs/images/screens/fa11-temp.webp" width="240" alt="Luma2FA temp"></a>
+  <a href="docs/images/screens/fa11-backup.webp"><img src="docs/images/screens/fa11-backup.webp" width="240" alt="Luma2FA backup"></a>
+</p>
+
 ## Design
 
 AMOLED black, minimal controls and the Luma Glass visual style.
 
 ## Installation
 
-Download the APK from Releases and open it on your Android device. Only allow installation from a trusted source. APK signatures and device compatibility have not been independently verified.
+Download the APK from Releases and open it on your Android device. Only allow installation from a trusted source. Check the [SHA-256 hashes](SHA256SUMS), [signing certificates](SIGNING.md) and [update compatibility](COMPATIBILITY.md) before installing.
 
 ## Build from source
 
-Open the project in Android Studio with the appropriate Android SDK and JDK, or run `./gradlew assembleDebug` from the project root if the Gradle wrapper is available.
+Open the project in Android Studio with the appropriate Android SDK and JDK, or run `./gradlew assembleDebug` from the project root.
 
 See [original project documentation](docs/README-original.md).
 
