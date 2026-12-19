@@ -9,17 +9,8 @@
         <item name="android:statusBarColor">@color/amoled</item>
         <item name="android:navigationBarColor">@color/amoled</item>
         <item name="android:windowLightStatusBar">false</item>
-        <item name="android:windowLightNavigationBar">false</item>
         <item name="android:windowNoTitle">true</item>
         <item name="android:fontFamily">sans</item>
     </style>
     <style name="Theme.Luma" parent="Theme.Luma.Base"/>
-    <style name="PickerTheme" parent="android:style/Theme.Material.Dialog.Alert">
-        <item name="android:colorAccent">#FFCC80</item>
-        <item name="android:colorBackground">#151515</item>
-        <item name="android:timePickerStyle">@style/CompactTime</item>
-    </style>
-    <style name="CompactTime" parent="@android:style/Widget.Material.TimePicker">
-        <item name="android:timePickerMode">spinner</item>
-    </style>
 </resources>

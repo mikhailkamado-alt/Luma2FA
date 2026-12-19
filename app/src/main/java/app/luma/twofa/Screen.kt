@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.PersistableBundle
 import android.view.TextureView
+import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -35,6 +36,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -54,6 +57,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.repeatOnLifecycle
@@ -70,6 +74,8 @@ internal fun AccountsScreen(model: AccountsModel, finish: () -> Unit) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
+    val hostView = LocalView.current
+    var copying by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     var deletion by remember { mutableStateOf<Pair<Account, Boolean>?>(null) }
 
@@ -107,13 +113,31 @@ internal fun AccountsScreen(model: AccountsModel, finish: () -> Unit) {
     }
     val clock = rememberOtpClock(owner.lifecycle, visible.isNotEmpty(), model.panel == Panel.NONE)
     fun copy(account: Account) {
-        val interval = counter(nowSeconds(), account.period)
+        if (copying) return
+        copying = true
+        // Copy a snapshot of the key on the UI thread, not a mutable array that
+        // can be erased by account deletion while generation is in progress.
+        val snapshot = Account(account.name, account.label, account.key.copyOf(),
+            account.algorithm, account.period, account.pinned, account.id)
         scope.launch {
-            val value = withContext(Dispatchers.Default) { otp(account, interval) }
-            val clip = ClipData.newPlainText("Код подтверждения", value)
-            clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
-            context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
-            model.tell("Код скопирован")
+            try {
+                var interval: Long
+                var value: String
+                do {
+                    interval = counter(nowSeconds(), snapshot.period)
+                    value = withContext(Dispatchers.Default) { otp(snapshot, interval) }
+                    if (!owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@launch
+                    if ((model.permanent + model.temporary).none { it.id == account.id }) return@launch
+                } while (interval != counter(nowSeconds(), snapshot.period))
+                val clip = ClipData.newPlainText("Код подтверждения", value)
+                clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+                hostView.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                model.tell("Код скопирован")
+            } finally {
+                snapshot.key.fill(0)
+                copying = false
+            }
         }
     }
     if (model.panel == Panel.CAMERA) {
@@ -123,6 +147,8 @@ internal fun AccountsScreen(model: AccountsModel, finish: () -> Unit) {
             Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 11.dp),
                     verticalAlignment = Alignment.CenterVertically) {
+                    LineIcon(R.drawable.icon_symbol, Modifier.size(32.dp))
+                    Spacer(Modifier.width(10.dp))
                     Text("Luma2FA", Modifier.weight(1f).semantics { heading() }, color = Bright,
                         fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold)
                     IconAction("Меню", glyph = Glyph.MORE, enabled = !model.busy, click = model::showBackup)
@@ -161,7 +187,7 @@ internal fun AccountsScreen(model: AccountsModel, finish: () -> Unit) {
                 } else {
                     Box(Modifier.fillMaxWidth().weight(1f).padding(bottom = 112.dp), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            LineIcon(R.drawable.ic_shield, Modifier.size(38.dp), Color(0xff78787e))
+                            LineIcon(R.drawable.ic_shield, Modifier.size(38.dp), Muted)
                             Spacer(Modifier.height(13.dp))
                             val message = when {
                                 !isTemp && model.failed -> "Хранилище недоступно"
@@ -180,7 +206,7 @@ internal fun AccountsScreen(model: AccountsModel, finish: () -> Unit) {
                 horizontalAlignment = Alignment.End) {
                 SnackbarHost(snackbar) { data ->
                     Snackbar(data, modifier = Modifier.padding(bottom = 10.dp), shape = RoundedCornerShape(16.dp),
-                        containerColor = Color(0xff262627), contentColor = Bright)
+                        containerColor = Color(0xff202020), contentColor = Bright)
                 }
                 GlassButton("Добавить", model::showAdd, style = Glass.FLOATING,
                     enabled = !model.busy && (model.loaded || isTemp), leading = { Symbol(Glyph.PLUS, 20.dp) })
@@ -189,7 +215,7 @@ internal fun AccountsScreen(model: AccountsModel, finish: () -> Unit) {
     }
     deletion?.let { (account, temporary) ->
         AlertDialog(onDismissRequest = { deletion = null }, title = { Text("Удалить аккаунт?") },
-            text = { Text(account.name) }, properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+            text = { Text(if (temporary) account.name else account.name + "\n\nУбедитесь, что у вас есть резервная копия или другой способ входа.") }, containerColor = Color(0xff141414), properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
             confirmButton = { TextButton({ deletion = null; model.remove(account, temporary) }) { Text("Удалить", color = Red) } },
             dismissButton = { TextButton({ deletion = null }) { Text("Отмена") } })
     }
@@ -302,7 +328,10 @@ private fun Tabs(temporary: Boolean, change: (Boolean) -> Unit) {
 private fun Card(account: Account, clock: OtpClock, temporary: Boolean, copy: () -> Unit,
                  edit: () -> Unit, pin: () -> Unit, remove: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
-    val big = LocalDensity.current.fontScale > 1.25f || LocalConfiguration.current.screenWidthDp < 345
+    val density = LocalDensity.current
+    val widthPx = LocalWindowInfo.current.containerSize.width
+    val width = with(density) { widthPx.toDp() }
+    val big = density.fontScale > 1.25f || width < 345.dp
     Column(Modifier.fillMaxWidth().glass(Glass.CARD, 19.dp).padding(start = 16.dp, end = 8.dp, bottom = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             LineIcon(if (account.pinned) R.drawable.ic_pin else R.drawable.ic_shield,
@@ -317,7 +346,7 @@ private fun Card(account: Account, clock: OtpClock, temporary: Boolean, copy: ()
             }
             Box {
                 IconAction("Действия с аккаунтом", glyph = Glyph.MORE) { menu = true }
-                DropdownMenu(menu, { menu = false }) {
+                DropdownMenu(menu, { menu = false }, containerColor = Color(0xff141414), tonalElevation = 0.dp) {
                     DropdownMenuItem(text = { Text("Переименовать") }, onClick = { menu = false; edit() })
                     if (!temporary) DropdownMenuItem(text = { Text(if (account.pinned) "Открепить" else "Закрепить") },
                         onClick = { menu = false; pin() })
@@ -335,7 +364,7 @@ private fun Card(account: Account, clock: OtpClock, temporary: Boolean, copy: ()
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Code(account, clock.seconds, Modifier.weight(1f), 30)
                 IconAction("Копировать код", icon = R.drawable.ic_copy, click = copy)
-                Box(Modifier.height(27.dp).width(1.dp).background(Color(0xff55555a)))
+                Box(Modifier.height(27.dp).width(1.dp).background(Color(0x30ffffff)))
                 Countdown(account.period, clock, Modifier.padding(start = 11.dp, end = 6.dp))
             }
         }
@@ -346,10 +375,17 @@ private fun Card(account: Account, clock: OtpClock, temporary: Boolean, copy: ()
 private fun Code(account: Account, clock: State<Long>, modifier: Modifier, font: Int) {
     val current by remember(account, clock) { derivedStateOf { counter(clock.value, account.period) } }
     val interval = current
-    val result by produceState<Pair<Long, String>?>(null, account, interval) {
-        value = interval to withContext(Dispatchers.Default) { otp(account, interval) }
+    val result = key(account.id, interval) {
+        val generated by produceState<String?>(null, account.id, interval) {
+            val snapshot = Account(account.name, account.label, account.key.copyOf(),
+                account.algorithm, account.period, account.pinned, account.id)
+            try {
+                value = withContext(Dispatchers.Default) { otp(snapshot, interval) }
+            } finally { snapshot.key.fill(0) }
+        }
+        generated
     }
-    val value = result?.takeIf { it.first == interval }?.second
+    val value = result
     Text(value?.let { it.take(3) + " " + it.takeLast(3) } ?: "··· ···", modifier = modifier,
         color = Bright, fontFamily = FontFamily.Monospace, fontSize = font.sp, maxLines = 1,
         lineHeight = (font + 7).sp, overflow = TextOverflow.Ellipsis,
@@ -364,6 +400,17 @@ private class OtpClock {
 @Composable
 private fun rememberOtpClock(lifecycle: Lifecycle, hasAccounts: Boolean, smooth: Boolean): OtpClock {
     val clock = remember { OtpClock() }
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val millis = System.currentTimeMillis()
+                clock.seconds.longValue = Math.floorDiv(millis, 1000L)
+                clock.frameMillis.longValue = millis
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
     LaunchedEffect(lifecycle, hasAccounts, smooth) {
         if (!hasAccounts) return@LaunchedEffect
         val duration = coroutineContext[MotionDurationScale]
@@ -373,8 +420,10 @@ private fun rememberOtpClock(lifecycle: Lifecycle, hasAccounts: Boolean, smooth:
                 clock.seconds.longValue = Math.floorDiv(millis, 1000L)
                 clock.frameMillis.longValue = millis
                 // The countdown tracks wall time. The animation setting only controls interpolation.
-                if (smooth && duration?.scaleFactor != 0f) withFrameNanos { }
-                else delay(1000L - Math.floorMod(millis, 1000L))
+                val untilSecond = 1000L - Math.floorMod(millis, 1000L)
+                // One 20 Hz drawing tick at most, always aligned to second boundaries.
+                // No work on the GPU/CPU at display refresh rate.
+                delay(if (smooth && duration?.scaleFactor != 0f) minOf(50L, untilSecond) else untilSecond)
             }
         }
     }
@@ -384,14 +433,14 @@ private fun rememberOtpClock(lifecycle: Lifecycle, hasAccounts: Boolean, smooth:
 @Composable
 private fun Countdown(period: Int, clock: OtpClock, modifier: Modifier) {
     val left = remaining(clock.seconds.longValue, period)
-    val color = if (left <= 5) Color(0xffffb44d) else Amber.copy(alpha = .80f)
+    val color = if (left <= minOf(5, (period / 5).coerceAtLeast(1))) Amber else Bright
     val numberWidth = with(LocalDensity.current) { (period.toString().length * 8).sp.toDp() }
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Canvas(Modifier.size(20.dp)) {
             val stroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
             val duration = period * 1000L
             val fraction = (duration - Math.floorMod(clock.frameMillis.longValue, duration)).toFloat() / duration
-            drawCircle(Color(0xff3d3c3a), style = stroke)
+            drawCircle(Color(0xff303030), style = stroke)
             drawArc(color, -90f, 360f * fraction, false, style = stroke)
         }
         Spacer(Modifier.width(7.dp))
@@ -478,7 +527,7 @@ private fun SecureSheet(requested: Panel?, busy: Boolean, dismiss: () -> Unit,
                     .imePadding().verticalScroll(rememberScrollState()).padding(start = 19.dp, end = 19.dp, top = 10.dp, bottom = 21.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Box(Modifier.align(Alignment.CenterHorizontally).size(40.dp, 5.dp)
-                        .background(Color(0xff88888d), RoundedCornerShape(8.dp)))
+                        .background(Muted, RoundedCornerShape(8.dp)))
                     body(current, requested != current)
                 }
             }
@@ -500,7 +549,7 @@ private fun CancelButton(enabled: Boolean, click: () -> Unit) {
 @Composable
 private fun OperationStatus(text: String) {
     Text(text, color = Bright, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-    LinearProgressIndicator(Modifier.fillMaxWidth(), color = Amber, trackColor = Color(0xff262627))
+    LinearProgressIndicator(Modifier.fillMaxWidth(), color = Bright, trackColor = Color(0xff202020))
 }
 
 @Composable
@@ -545,8 +594,8 @@ private fun InlineMessage(message: String) {
 
 @Composable
 private fun fieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedContainerColor = Color(0xff181819), unfocusedContainerColor = Color(0xff111112),
-    unfocusedBorderColor = Color(0xff4b4b50), focusedBorderColor = Color(0xffb6b6bd)
+    focusedContainerColor = Color(0xff141414), unfocusedContainerColor = Color(0xff0d0d0d),
+    unfocusedBorderColor = Color(0xff383838), focusedBorderColor = Quiet
 )
 
 @Composable
@@ -581,7 +630,7 @@ private fun Camera(model: AccountsModel, close: () -> Unit) {
             Lens(context, view, ScanGate(), true, object : Lens.Events {
                 override fun ready(flash: Boolean, maxZoom: Float) = Unit
                 override fun firstFrame() { ready = true }
-                override fun found(text: String) { model.qr(text, target) }
+                override fun found(text: String) { if (model.panel == Panel.CAMERA && owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) model.qr(text, target) }
                 override fun error(description: String) { error = description }
             })
         } else null

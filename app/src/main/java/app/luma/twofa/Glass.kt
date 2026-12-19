@@ -37,43 +37,35 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-internal val Bright = Color(0xFFF7F7F9)
-internal val Quiet = Color(0xFFB6B6BE)
+internal val Bright = Color(0xFFF5F5F5)
+internal val Quiet = Color(0xFFA0A0A0)
+internal val Muted = Color(0xFF707070)
 internal val Red = Color(0xFFFFA29E)
-internal val Amber = Color(0xFFFFCE7A)
+internal val Amber = Color(0xFFFFB45E)
 internal val LumaCurve = CubicBezierEasing(.18f, .76f, .19f, 1f)
 
 private val faintEdge = Brush.verticalGradient(
-    0f to Color(0x55FFFFFF), .32f to Color(0x24FFFFFF),
-    .8f to Color(0x2AFFFFFF), 1f to Color(0x40FFFFFF)
+    0f to Color(0x42FFFFFF), .32f to Color(0x18FFFFFF),
+    .82f to Color(0x16FFFFFF), 1f to Color(0x32FFFFFF)
 )
-private val pressLight = Brush.verticalGradient(listOf(Color(0x24FFFFFF), Color(0x08FFFFFF)))
+private val pressLight = Brush.verticalGradient(listOf(Color(0x20FFFFFF), Color(0x06FFFFFF)))
 private val brightEdge = Brush.verticalGradient(
-    0f to Color(0xB0FFFFFF), .24f to Color(0x47FFFFFF),
-    .82f to Color(0x3DFFFFFF), 1f to Color(0x71FFFFFF)
+    0f to Color(0x70FFFFFF), .30f to Color(0x28FFFFFF),
+    .82f to Color(0x20FFFFFF), 1f to Color(0x48FFFFFF)
 )
 
 internal enum class Glass(val fill: Brush, val edge: Brush = faintEdge) {
-    CARD(Brush.verticalGradient(0f to Color(0xFF191919), .22f to Color(0xFF0D0D0D),
-        .7f to Color(0xFF080808), 1f to Color(0xFF0E0E0E))),
-    HIGH_PRIORITY(Brush.verticalGradient(0f to Color(0xFF44262E), .22f to Color(0xFF2D131C),
-        .72f to Color(0xFF200E15), 1f to Color(0xFF271019)),
-        Brush.verticalGradient(listOf(Color(0xA6BC858F), Color(0x666B3845)))),
-    LOW_PRIORITY(Brush.verticalGradient(0f to Color(0xFF263F34), .22f to Color(0xFF14291F),
-        .72f to Color(0xFF0D1D16), 1f to Color(0xFF10241A)),
-        Brush.verticalGradient(listOf(Color(0xA68BAF9D), Color(0x66507562)))),
-    TRACK(Brush.verticalGradient(listOf(Color(0xFF111112), Color(0xFF060606)))),
-    FIELD(Brush.verticalGradient(listOf(Color(0xFF202021), Color(0xFF161617)))),
-    BUTTON(Brush.verticalGradient(0f to Color(0xFF353537), .24f to Color(0xFF242426),
-        1f to Color(0xFF171719))),
-    SELECTED(Brush.verticalGradient(0f to Color(0xFF616164), .2f to Color(0xFF444447),
-        .8f to Color(0xFF2D2D30), 1f to Color(0xFF37373A)), brightEdge),
-    FLOATING(Brush.verticalGradient(0f to Color(0xFF565659), .15f to Color(0xFF38383A),
-        .65f to Color(0xFF171719), 1f to Color(0xFF232326)), brightEdge),
-    SILVER(Brush.verticalGradient(0f to Color.White, .3f to Color(0xFFE9E9EB),
-        .85f to Color(0xFFC9C9CD), 1f to Color(0xFFD8D8DB)), brightEdge),
-    PANEL(Brush.verticalGradient(0f to Color(0xFF212122), .08f to Color(0xFF111112),
-        .35f to Color(0xFF0C0C0C), 1f to Color(0xFF0C0C0C)), brightEdge)
+    CARD(Brush.verticalGradient(0f to Color(0xFF141414), .38f to Color(0xFF0D0D0D),
+        1f to Color(0xFF0D0D0D))),
+    TRACK(Brush.verticalGradient(listOf(Color(0xFF0D0D0D), Color(0xFF080808)))),
+    FIELD(Brush.verticalGradient(listOf(Color(0xFF141414), Color(0xFF0D0D0D)))),
+    BUTTON(Brush.verticalGradient(listOf(Color(0xFF202020), Color(0xFF141414)))),
+    SELECTED(Brush.verticalGradient(listOf(Color(0xFF292929), Color(0xFF202020))), brightEdge),
+    FLOATING(Brush.verticalGradient(0f to Color(0xFF303030), .3f to Color(0xFF202020),
+        1f to Color(0xFF141414)), brightEdge),
+    SILVER(Brush.verticalGradient(listOf(Color(0xFFF5F5F5), Color(0xFFD4D4D4))), brightEdge),
+    PANEL(Brush.verticalGradient(0f to Color(0xFF202020), .10f to Color(0xFF141414),
+        .36f to Color(0xFF0D0D0D), 1f to Color(0xFF0D0D0D)), brightEdge)
 }
 
 internal fun Modifier.glass(style: Glass, radius: Dp, topOnly: Boolean = false): Modifier {

@@ -24,9 +24,9 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(
-                background = Color.Black, surface = Color(0xff131314), surfaceContainer = Color(0xff151516),
+                background = Color.Black, surface = Color(0xff0d0d0d), surfaceContainer = Color(0xff141414),
                 onSurface = Bright, onSurfaceVariant = Quiet, primary = Bright, onPrimary = Color.Black,
-                error = Red, outline = Color(0xff65656b)
+                error = Red, outline = Muted
             )) {
                 AccountsScreen(model) {
                     model.endSession()

@@ -1,0 +1,5 @@
+<!-- Monochrome layer is provided in mipmap-anydpi-v33. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools" tools:ignore="MonochromeLauncherIcon">
+    <background android:drawable="@drawable/icon_back"/>
+    <foreground android:drawable="@drawable/icon_fore"/>
+</adaptive-icon>
